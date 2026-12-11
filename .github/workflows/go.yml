@@ -41,6 +41,23 @@ jobs:
   backend:
     name: Backend · Build & Test 🐹
     runs-on: ubuntu-latest
+    # The tests for the bag token, the upload and the admin area need a real database
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: id100_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d id100_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://test:test@localhost:5432/id100_test?sslmode=disable
     steps:
       - name: Checkout repository ✅
         uses: actions/checkout@v7
@@ -55,6 +72,12 @@ jobs:
           VERSION=$(git describe --tags --always --dirty)
           echo "Building backend (version=$VERSION)"
           go build -ldflags "-X 'id-100/internal/version.Version=${VERSION}'" -o bin/id-100 ./cmd/id-100
+
+      - name: Check formatting ✨
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: Vet 🔍
+        run: go vet ./...
 
       - name: Test Go 🧪
         run: go test -v ./...
