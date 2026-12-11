@@ -12,8 +12,10 @@ import (
 func TestAdminRejectsCrossSiteRequests(t *testing.T) {
 	bg := newBag(t, 10)
 	ctx := context.Background()
-	if err := repository.SetCurrentPlayer(ctx, bg.id, "Ada", "Kassel"); err != nil {
-		t.Fatalf("set player: %v", err)
+	registered, err := repository.RegisterPlayer(ctx,
+		repository.UploadSession{TokenID: bg.id, SessionNumber: bg.state(t).totalSessions}, "Ada", "Kassel")
+	if err != nil || !registered {
+		t.Fatalf("register player: registered = %v, err = %v", registered, err)
 	}
 	resetURL := appServer.URL + "/admin/tokens/" + strconv.Itoa(bg.id) + "/reset"
 

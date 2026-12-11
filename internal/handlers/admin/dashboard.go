@@ -16,6 +16,7 @@ import (
 func AdminDashboardHandler(c *echo.Context) error {
 	tokens, err := repository.GetAllTokens(c.Request().Context())
 	if err != nil {
+		logger.Error(c.Request().Context(), "list tokens for dashboard", err)
 		return c.String(http.StatusInternalServerError, "Database error")
 	}
 

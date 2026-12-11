@@ -90,7 +90,7 @@ jobs:
         run: npm run build
 
       - name: Check bundle size
-        run: npm run check:bundle >> "$GITHUB_STEP_SUMMARY"
+        run: npm run --silent check:bundle >> "$GITHUB_STEP_SUMMARY"
 
   backend-lint:
     name: Backend / Lint

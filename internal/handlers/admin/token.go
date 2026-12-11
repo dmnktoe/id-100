@@ -36,6 +36,7 @@ func AdminTokenDeactivateHandler(c *echo.Context) error {
 
 	rows, err := repository.DeactivateToken(c.Request().Context(), tokenID)
 	if err != nil {
+		logger.Error(c.Request().Context(), "deactivate token", err, slog.String("token_id", tokenID))
 		return c.String(http.StatusInternalServerError, "Database error")
 	}
 
@@ -87,6 +88,7 @@ func AdminTokenAssignHandler(c *echo.Context) error {
 func AdminTokenListHandler(c *echo.Context) error {
 	tokens, err := repository.GetAllTokens(c.Request().Context())
 	if err != nil {
+		logger.Error(c.Request().Context(), "list tokens", err)
 		return c.String(http.StatusInternalServerError, "Database error")
 	}
 
@@ -169,6 +171,7 @@ func AdminUpdateQuotaHandler(c *echo.Context) error {
 
 	rows, err := repository.UpdateTokenQuota(c.Request().Context(), tokenID, req.MaxUploads)
 	if err != nil {
+		logger.Error(c.Request().Context(), "update token quota", err, slog.String("token_id", tokenID))
 		return c.String(http.StatusInternalServerError, "Database error")
 	}
 

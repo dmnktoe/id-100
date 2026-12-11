@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
@@ -167,15 +166,33 @@ func DeleteContribution(ctx context.Context, contributionID int, owner *UploadSe
 	return imageURL, nil
 }
 
-func SetCurrentPlayer(ctx context.Context, tokenID int, playerName, playerCity string) error {
+// RegisterPlayer registers the player of a bag session. It reports false when nothing was
+// registered: the session has ended, the bag is deactivated or a player is registered already.
+// The name form of one session can be open on several devices, and only the first one counts.
+func RegisterPlayer(ctx context.Context, session UploadSession, playerName, playerCity string) (bool, error) {
 	result, err := database.DB.Exec(ctx,
-		"UPDATE upload_tokens SET current_player = $1, current_player_city = $2, session_started_at = NOW() WHERE id = $3",
-		playerName, playerCity, tokenID)
+		`UPDATE upload_tokens
+		 SET current_player = $1, current_player_city = $2, session_started_at = NOW()
+		 WHERE id = $3 AND total_sessions = $4 AND is_active AND COALESCE(current_player, '') = ''`,
+		playerName, playerCity, session.TokenID, session.SessionNumber)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if result.RowsAffected() == 0 {
-		return fmt.Errorf("upload token %d not found", tokenID)
+	return result.RowsAffected() == 1, nil
+}
+
+// EndSession ends a bag session: the bag is emptied for the next player and the cookies of the
+// session stop working. It reports false when the session is not the bag's current one any more
+// or the bag is deactivated; a deactivated bag is only brought back by an admin.
+func EndSession(ctx context.Context, session UploadSession) (bool, error) {
+	result, err := database.DB.Exec(ctx,
+		`UPDATE upload_tokens
+		 SET total_uploads = 0, total_sessions = total_sessions + 1, session_started_at = NOW(),
+		     current_player = NULL, current_player_city = NULL
+		 WHERE id = $1 AND total_sessions = $2 AND is_active`,
+		session.TokenID, session.SessionNumber)
+	if err != nil {
+		return false, err
 	}
-	return nil
+	return result.RowsAffected() == 1, nil
 }

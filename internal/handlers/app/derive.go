@@ -1,10 +1,13 @@
 package app
 
 import (
+	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
 	"id-100/internal/logger"
@@ -24,7 +27,6 @@ func DerivenHandler(c *echo.Context) error {
 	}
 	cityFilter := c.QueryParam("city")
 	limit := 20
-	offset := (page - 1) * limit
 
 	cities, err := repository.GetDistinctCities(c.Request().Context())
 	if err != nil {
@@ -38,6 +40,10 @@ func DerivenHandler(c *echo.Context) error {
 		totalCount = 100 // fallback
 	}
 	totalPages := (totalCount + limit - 1) / limit
+	if page > totalPages {
+		page = max(totalPages, 1)
+	}
+	offset := (page - 1) * limit
 
 	deriven, err := repository.GetDerivenList(c.Request().Context(), cityFilter, limit, offset)
 	if err != nil {
@@ -115,9 +121,16 @@ func DeriveHandler(c *echo.Context) error {
 	pageParam := c.QueryParam("page")
 	cityFilter := c.QueryParam("city")
 
-	d, err := repository.GetDeriveByNumber(c.Request().Context(), num)
-	if err != nil {
+	if _, err := strconv.Atoi(num); err != nil {
 		return c.Redirect(http.StatusSeeOther, "/")
+	}
+	d, err := repository.GetDeriveByNumber(c.Request().Context(), num)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c.Redirect(http.StatusSeeOther, "/")
+	}
+	if err != nil {
+		logger.Error(c.Request().Context(), "load derive", err, slog.String("number", num))
+		return c.String(http.StatusInternalServerError, "Datenbankfehler")
 	}
 
 	d.ImageUrl = utils.EnsureFullImageURL(d.ImageUrl)
@@ -131,6 +144,7 @@ func DeriveHandler(c *echo.Context) error {
 
 	contribs, err := repository.GetDeriveContributions(c.Request().Context(), d.ID, cityFilter)
 	if err != nil {
+		logger.Error(c.Request().Context(), "list contributions of derive", err, slog.Int("derive_id", d.ID))
 		return c.String(http.StatusInternalServerError, "Fehler beim Laden der Beiträge")
 	}
 

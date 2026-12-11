@@ -104,6 +104,7 @@ export function initCityAutocomplete(): void {
   input.addEventListener("input", () => {
     const query = input.value.trim();
 
+    cancelPendingSearch();
     if (suggestions.includes(query)) {
       setCityState(input, "selected");
       hideDropdown(input, dropdown);
@@ -111,9 +112,7 @@ export function initCityAutocomplete(): void {
     }
     setCityState(input, searchFailed ? "unavailable" : "typing");
 
-    if (debounceTimer) clearTimeout(debounceTimer);
     if (query.length < MIN_CITY_LENGTH) {
-      searchSequence++;
       hideDropdown(input, dropdown);
       return;
     }
@@ -127,6 +126,24 @@ export function initCityAutocomplete(): void {
   });
 
   input.addEventListener("blur", () => hideDropdown(input, dropdown));
+
+  // A city that comes back with a rejected form is checked against the list again
+  const prefilled = input.value.trim();
+  if (prefilled.length >= MIN_CITY_LENGTH) {
+    searchCities(prefilled, input, dropdown).then(() => {
+      if (document.activeElement !== input) hideDropdown(input, dropdown);
+    });
+  }
+}
+
+/**
+ * Drops the search that is scheduled or on its way. Its answer belongs to an older text and
+ * would otherwise undo a city that has been chosen in the meantime.
+ */
+function cancelPendingSearch(): void {
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = undefined;
+  searchSequence++;
 }
 
 async function searchCities(
@@ -161,7 +178,7 @@ async function searchCities(
     hideDropdown(input, dropdown);
     return;
   }
-  setCityState(input, names.includes(query) ? "selected" : "typing");
+  setCityState(input, names.includes(input.value.trim()) ? "selected" : "typing");
   showDropdown(input, dropdown);
 }
 
@@ -196,6 +213,7 @@ function hideDropdown(input: HTMLInputElement, dropdown: HTMLDivElement): void {
 }
 
 function selectCity(input: HTMLInputElement, dropdown: HTMLDivElement, city: string): void {
+  cancelPendingSearch();
   input.value = city;
   setCityState(input, "selected");
   hideDropdown(input, dropdown);

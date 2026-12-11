@@ -128,6 +128,31 @@ describe("initAdminDashboard", () => {
       expect(window.alert).toHaveBeenCalledWith("Fehler: Invalid request");
     });
   });
+
+  it("should name the status when creating a token is answered with plain text", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'C'")),
+    });
+    global.fetch = mockFetch;
+
+    document.body.innerHTML = `
+      <form id="createTokenForm">
+        <input id="bagName" value="Werkzeug #1" />
+        <input id="maxUploads" value="100" />
+      </form>
+      <div id="createResult"></div>
+    `;
+    initAdminDashboard();
+    document
+      .getElementById("createTokenForm")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => {
+      expect(window.alert).toHaveBeenCalledWith("Fehler: Anfrage fehlgeschlagen (403)");
+    });
+  });
 });
 
 describe("resetToken", () => {
@@ -447,6 +472,19 @@ describe("markBagRequestDone", () => {
 
     expect(window.alert).toHaveBeenCalledWith("Fehler: Server error");
   });
+
+  it("should name the status when the server answers with plain text", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'C'")),
+    });
+    global.fetch = mockFetch;
+
+    await markBagRequestDone(1, document.createElement("button"));
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Anfrage fehlgeschlagen (403)");
+  });
 });
 
 describe("deleteContribution", () => {
@@ -514,5 +552,18 @@ describe("deleteContribution", () => {
     await deleteContribution(1, btn);
 
     expect(window.alert).toHaveBeenCalledWith("Fehler: Not found");
+  });
+
+  it("should name the status when the server answers with plain text", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'C'")),
+    });
+    global.fetch = mockFetch;
+
+    await deleteContribution(1, document.createElement("button"));
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Anfrage fehlgeschlagen (403)");
   });
 });

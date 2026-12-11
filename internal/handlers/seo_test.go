@@ -25,8 +25,8 @@ func TestPublicPagesCarrySEOMetadata(t *testing.T) {
 	}
 
 	// The filter narrows the list but is the same page for search engines
-	filtered := b.get("/?page=2&city=Kassel")
-	if !strings.Contains(filtered.body, `<link rel="canonical" href="`+appServer.URL+`/?page=2"`) {
+	filtered := b.get("/?city=Kassel")
+	if !strings.Contains(filtered.body, `<link rel="canonical" href="`+appServer.URL+`/"`) {
 		t.Error("filtered overview does not point to the unfiltered page as canonical")
 	}
 
@@ -92,5 +92,20 @@ func TestRobotsAndSitemap(t *testing.T) {
 	}
 	if strings.Contains(sitemap.body, "/upload") {
 		t.Error("sitemap lists the upload page")
+	}
+}
+
+func TestIndexPageNumberIsClampedToTheLastPage(t *testing.T) {
+	b := newBrowser(t)
+	last := `<link rel="canonical" href="` + appServer.URL + `/?page=5"`
+
+	for _, page := range []string{"9999", "461168601842738792"} {
+		res := b.get("/?page=" + page)
+		if res.status != http.StatusOK {
+			t.Errorf("page %s: status %d, want 200", page, res.status)
+		}
+		if !strings.Contains(res.body, last) {
+			t.Errorf("page %s is not served as the last page", page)
+		}
 	}
 }

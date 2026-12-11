@@ -1,13 +1,18 @@
 package admin
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"mime"
 	"net/http"
+	"strconv"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 	qrcode "github.com/skip2/go-qrcode"
 
+	"id-100/internal/logger"
 	"id-100/internal/repository"
 	"id-100/internal/utils"
 )
@@ -15,9 +20,16 @@ import (
 func AdminDownloadQRHandler(c *echo.Context, baseURL string) error {
 	tokenID := c.Param("id")
 
-	token, bagName, err := repository.GetTokenByID(c.Request().Context(), tokenID)
-	if err != nil {
+	if _, err := strconv.Atoi(tokenID); err != nil {
 		return c.String(http.StatusNotFound, "Token not found")
+	}
+	token, bagName, err := repository.GetTokenByID(c.Request().Context(), tokenID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return c.String(http.StatusNotFound, "Token not found")
+	}
+	if err != nil {
+		logger.Error(c.Request().Context(), "load token for QR code", err, slog.String("token_id", tokenID))
+		return c.String(http.StatusInternalServerError, "Database error")
 	}
 
 	uploadURL := fmt.Sprintf("%s/upload?token=%s", baseURL, token)

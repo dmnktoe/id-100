@@ -8,10 +8,17 @@ interface AdminResult {
   max_uploads: number;
 }
 
+interface CreatedToken {
+  error: string;
+  token_id: number;
+  qr_url: string;
+  upload_url: string;
+}
+
 /**
  * Show why an admin request failed. The token endpoints answer errors as JSON or plain text.
  */
-function reportFailure(response: Response, data: Partial<AdminResult>): void {
+function reportFailure(response: Response, data: { error?: string }): void {
   alert("Fehler: " + (data.error || `Anfrage fehlgeschlagen (${response.status})`));
 }
 
@@ -39,7 +46,7 @@ export function initAdminDashboard(): void {
           body: JSON.stringify({ bag_name: bagName, max_uploads: maxUploads }),
         });
 
-        const data = await response.json();
+        const data = await readJson<CreatedToken>(response);
 
         if (response.ok) {
           const resultDiv = document.getElementById("createResult") as HTMLElement;
@@ -59,21 +66,20 @@ export function initAdminDashboard(): void {
           if (copyBtn) {
             copyBtn.onclick = async function () {
               try {
-                await navigator.clipboard.writeText(data.upload_url);
+                await navigator.clipboard.writeText(data.upload_url ?? "");
                 alert("URL kopiert");
               } catch (err) {
-                prompt("URL kopieren:", data.upload_url);
+                prompt("URL kopieren:", data.upload_url ?? "");
               }
             };
           }
 
           setTimeout(() => location.reload(), 3000);
         } else {
-          alert("Fehler: " + (data.error || "Unbekannter Fehler"));
+          reportFailure(response, data);
         }
       } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : "Unbekannter Fehler";
-        alert("Fehler: " + errorMessage);
+        alert("Fehler: " + getErrorMessage(err));
       }
     };
   }
@@ -164,7 +170,7 @@ export async function markBagRequestDone(id: number, btn: HTMLElement): Promise<
   if (!confirm("Als erledigt markieren?")) return;
   try {
     const res = await fetch(`/admin/werkzeug-anfragen/${id}/complete`, { method: "POST" });
-    const data = await res.json();
+    const data = await readJson<AdminResult>(res);
     if (res.ok) {
       const li = btn.closest("li");
       const span = document.createElement("span");
@@ -176,7 +182,7 @@ export async function markBagRequestDone(id: number, btn: HTMLElement): Promise<
         li.style.opacity = "0.8";
       }
     } else {
-      alert("Fehler: " + (data.error || "Unbekannter Fehler"));
+      reportFailure(res, data);
     }
   } catch (err) {
     alert("Fehler: " + getErrorMessage(err));
@@ -241,7 +247,7 @@ export async function deleteContribution(id: number, _btn: HTMLElement): Promise
 
   try {
     const response = await fetch(`/admin/contributions/${id}/delete`, { method: "POST" });
-    const data = await response.json();
+    const data = await readJson<AdminResult>(response);
 
     if (response.ok) {
       const card = document.getElementById(`contrib-${id}`);
@@ -252,7 +258,7 @@ export async function deleteContribution(id: number, _btn: HTMLElement): Promise
       }
       alert("Contribution erfolgreich gelöscht");
     } else {
-      alert("Fehler: " + (data.error || "Unbekannter Fehler"));
+      reportFailure(response, data);
     }
   } catch (err) {
     alert("Fehler: " + getErrorMessage(err));

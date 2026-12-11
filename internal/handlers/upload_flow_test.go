@@ -429,6 +429,9 @@ func TestNameEntry(t *testing.T) {
 		if !strings.Contains(res.body, "Bitte bestätige die Datenschutzerklärung") {
 			t.Error("expected the consent error message")
 		}
+		if !strings.Contains(res.body, `value="Ada"`) || !strings.Contains(res.body, `value="Kassel"`) {
+			t.Error("the rejected form lost the entered name or city")
+		}
 		if got := bg.state(t).player; got != "" {
 			t.Errorf("player %q registered without consent", got)
 		}
@@ -494,6 +497,26 @@ func TestNameEntryOnlyChangesTheAuthenticatedBag(t *testing.T) {
 	}
 	if got := mine.state(t).player; got != "Mallory" {
 		t.Errorf("player %q on the authenticated bag, want Mallory", got)
+	}
+}
+
+// Two devices can show the name form of one bag session. The form registers the first player
+// only: a later submission must not rename the player who is already uploading.
+func TestNameFormCannotReplaceARegisteredPlayer(t *testing.T) {
+	bg := newBag(t, 10)
+	first := newBrowser(t)
+	second := newBrowser(t)
+	second.scan(bg)
+	first.register(bg, "Anna", "Kassel")
+
+	res := second.postForm("/upload/set-name", url.Values{
+		"player_name": {"Ben"}, "player_city": {"Berlin"}, "agree_privacy": {"on"},
+	})
+	if res.status != http.StatusSeeOther || res.location != "/upload" {
+		t.Errorf("status %d location %q, want 303 to the upload page of the registered player", res.status, res.location)
+	}
+	if s := bg.state(t); s.player != "Anna" || s.city != "Kassel" {
+		t.Errorf("player %q (%q) after the second form, want Anna (Kassel)", s.player, s.city)
 	}
 }
 
@@ -575,6 +598,61 @@ func TestEndSession(t *testing.T) {
 	if res := b.get("/upload"); res.status != http.StatusForbidden {
 		t.Errorf("GET /upload after end-session: status %d, want 403", res.status)
 	}
+}
+
+func TestAssigningABagStartsANewSession(t *testing.T) {
+	bg := newBag(t, 10)
+	previous := newBrowser(t)
+	previous.register(bg, "Anna", "Kassel")
+	before := bg.state(t)
+
+	if _, err := repository.AssignTokenToPlayer(context.Background(), strconv.Itoa(bg.id), "Ben"); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+
+	after := bg.state(t)
+	if after.player != "Ben" || after.city != "" || after.totalSessions != before.totalSessions+1 {
+		t.Errorf("after assign: %+v, want Ben without a city in a new session", after)
+	}
+	if res := previous.get("/upload"); res.status != http.StatusForbidden {
+		t.Errorf("previous player's device: status %d, want 403", res.status)
+	}
+}
+
+func TestEndingASessionOnlyEndsThatSession(t *testing.T) {
+	ctx := context.Background()
+	bg := newBag(t, 10)
+	newBrowser(t).register(bg, "Ada", "Kassel")
+	before := bg.state(t)
+	current := repository.UploadSession{TokenID: bg.id, SessionNumber: before.totalSessions}
+
+	t.Run("a session that is over cannot end the current one", func(t *testing.T) {
+		stale := repository.UploadSession{TokenID: bg.id, SessionNumber: before.totalSessions - 1}
+		ended, err := repository.EndSession(ctx, stale)
+		if err != nil || ended {
+			t.Fatalf("ended = %v, err = %v, want false", ended, err)
+		}
+		if after := bg.state(t); after != before {
+			t.Errorf("state changed from %+v to %+v", before, after)
+		}
+	})
+
+	t.Run("a deactivated bag stays deactivated", func(t *testing.T) {
+		if _, err := repository.DeactivateToken(ctx, strconv.Itoa(bg.id)); err != nil {
+			t.Fatalf("deactivate: %v", err)
+		}
+		ended, err := repository.EndSession(ctx, current)
+		if err != nil || ended {
+			t.Fatalf("ended = %v, err = %v, want false", ended, err)
+		}
+		var active bool
+		if err := database.DB.QueryRow(ctx, "SELECT is_active FROM upload_tokens WHERE id = $1", bg.id).Scan(&active); err != nil {
+			t.Fatalf("read is_active: %v", err)
+		}
+		if active {
+			t.Error("ending a session re-activated the bag")
+		}
+	})
 }
 
 func TestUploadAndDelete(t *testing.T) {
@@ -738,8 +816,10 @@ func TestUploadLimit(t *testing.T) {
 func TestUploadLimitHoldsUnderConcurrency(t *testing.T) {
 	bg := newBag(t, 3)
 	ctx := context.Background()
-	if err := repository.SetCurrentPlayer(ctx, bg.id, "Ada", "Kassel"); err != nil {
-		t.Fatalf("set player: %v", err)
+	registered, err := repository.RegisterPlayer(ctx,
+		repository.UploadSession{TokenID: bg.id, SessionNumber: bg.state(t).totalSessions}, "Ada", "Kassel")
+	if err != nil || !registered {
+		t.Fatalf("register player: registered = %v, err = %v", registered, err)
 	}
 	session := repository.UploadSession{TokenID: bg.id, SessionNumber: bg.state(t).totalSessions}
 

@@ -175,6 +175,9 @@ func RenderNameForm(c *echo.Context, status int, formError string) error {
 	data := map[string]interface{}{"BagName": bagName}
 	if formError != "" {
 		data["FormError"] = formError
+		// A rejected form comes back with what was entered
+		data["PlayerName"] = strings.TrimSpace(c.FormValue("player_name"))
+		data["PlayerCity"] = strings.TrimSpace(c.FormValue("player_city"))
 	}
 	return renderTokenPage(c, status, "Willkommen", "enter_name.content", data)
 }

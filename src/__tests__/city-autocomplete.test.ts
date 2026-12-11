@@ -215,6 +215,51 @@ describe("name entry form", () => {
     expect(submit().defaultPrevented).toBe(false);
   });
 
+  it("should keep a picked city when the search for the text typed before it answers late", async () => {
+    nameInput.value = "Max Mustermann";
+    privacyCheckbox.checked = true;
+    await typeCity("Ber");
+
+    cityInput.value = "Bern";
+    cityInput.dispatchEvent(new Event("input", { bubbles: true }));
+    items()[1].click();
+    await wait(DEBOUNCE_MS);
+
+    expect(cityInput.value).toBe("Bernau");
+    expect(cityInput.classList.contains("city-selected")).toBe(true);
+    expect(dropdown().style.display).toBe("none");
+    expect(submit().defaultPrevented).toBe(false);
+  });
+
+  it("should keep a city typed in full when the search for its beginning answers late", async () => {
+    nameInput.value = "Max Mustermann";
+    privacyCheckbox.checked = true;
+    await typeCity("Ber");
+
+    cityInput.value = "Berli";
+    cityInput.dispatchEvent(new Event("input", { bubbles: true }));
+    cityInput.value = "Berlin";
+    cityInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(DEBOUNCE_MS);
+
+    expect(cityInput.classList.contains("city-selected")).toBe(true);
+    expect(submit().defaultPrevented).toBe(false);
+  });
+
+  it("should check a city that comes back with a rejected form against the list", async () => {
+    nameInput.value = "Max Mustermann";
+    privacyCheckbox.checked = true;
+    document.querySelector(".city-dropdown")?.remove();
+    cityInput.value = "Berlin";
+
+    resetState();
+    initCityAutocomplete();
+    await wait(0);
+
+    expect(cityInput.classList.contains("city-selected")).toBe(true);
+    expect(dropdown().style.display).toBe("none");
+  });
+
   it("should ignore the answer to an older query", async () => {
     let answerOld: (value: unknown) => void = () => {};
     search.mockImplementationOnce(() => new Promise((resolve) => (answerOld = resolve)));

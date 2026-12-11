@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/chai2010/webp"
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
 	"id-100/internal/imgutil"
@@ -123,8 +124,12 @@ func UploadPostHandler(c *echo.Context) error {
 
 	// Resolve the task before the image is processed and stored
 	deriveID, err := repository.GetDeriveIDByNumber(ctx, deriveNumber)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return uploadFailed(c, http.StatusNotFound, "Diese Aufgabe gibt es nicht.")
+	}
+	if err != nil {
+		logger.Error(ctx, "look up derive for upload", err, slog.Int("derive_number", deriveNumber))
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
 	file, err := c.FormFile("image")
@@ -260,7 +265,12 @@ func SetPlayerNameHandler(c *echo.Context) error {
 			"Bitte bestätige die Datenschutzerklärung und dass du keine erkennbaren Personen ohne Einwilligung hochlädst.")
 	}
 
-	if err := repository.SetCurrentPlayer(c.Request().Context(), tokenID, playerName, playerCity); err != nil {
+	sessionNumber, _ := c.Get(middleware.ContextKeySessionNumber).(int)
+	session := repository.UploadSession{TokenID: tokenID, SessionNumber: sessionNumber}
+
+	// When nothing was registered the bag already has a player or the session is over; the
+	// upload page shows which of the two it is.
+	if _, err := repository.RegisterPlayer(c.Request().Context(), session, playerName, playerCity); err != nil {
 		logger.Error(c.Request().Context(), "set player name", err, slog.Int("token_id", tokenID))
 		return middleware.RenderNameForm(c, http.StatusInternalServerError,
 			"Dein Name konnte nicht gespeichert werden. Bitte versuche es erneut.")
@@ -276,18 +286,15 @@ func EndSessionHandler(c *echo.Context) error {
 			"error": "Invalid token",
 		})
 	}
+	sessionNumber, _ := c.Get(middleware.ContextKeySessionNumber).(int)
 
-	rows, err := repository.ResetToken(c.Request().Context(), strconv.Itoa(tokenID))
+	// A session that was ended in the meantime (second device, admin reset) is over as well
+	_, err := repository.EndSession(c.Request().Context(),
+		repository.UploadSession{TokenID: tokenID, SessionNumber: sessionNumber})
 	if err != nil {
 		logger.Error(c.Request().Context(), "end session", err, slog.Int("token_id", tokenID))
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": "Database error",
-		})
-	}
-
-	if rows == 0 {
-		return c.JSON(http.StatusNotFound, map[string]string{
-			"error": "Token not found",
 		})
 	}
 

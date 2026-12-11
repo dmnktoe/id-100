@@ -376,10 +376,15 @@ func DeactivateToken(ctx context.Context, tokenID string) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+// AssignTokenToPlayer hands a bag to a named player. That starts a new session, like a reset:
+// the previous player's city, uploads and cookies do not carry over.
 func AssignTokenToPlayer(ctx context.Context, tokenID, playerName string) (int64, error) {
 	result, err := database.DB.Exec(ctx,
 		`UPDATE upload_tokens 
 		 SET current_player = $1,
+		     current_player_city = NULL,
+		     total_uploads = 0,
+		     total_sessions = total_sessions + 1,
 		     session_started_at = NOW(),
 		     is_active = true
 		 WHERE id = $2`,
