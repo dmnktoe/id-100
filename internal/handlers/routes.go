@@ -49,7 +49,7 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 	e.POST("/werkzeug-anfordern", app.RequestBagPostHandler)
 
 	// Admin routes for token management
-	adminGroup := e.Group("/admin", middleware.BasicAuth)
+	adminGroup := e.Group("/admin", middleware.SameOriginOnly, middleware.BasicAuth)
 	adminGroup.GET("", admin.AdminDashboardHandler)
 	adminGroup.GET("/tokens", admin.AdminTokenListHandler)
 	adminGroup.POST("/tokens", func(c *echo.Context) error {

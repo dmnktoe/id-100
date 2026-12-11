@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"log"
 	"net/http"
@@ -42,13 +43,35 @@ func BasicAuth(next echo.HandlerFunc) echo.HandlerFunc {
 			return c.String(401, "Unauthorized")
 		}
 
-		// Use constant-time comparison to prevent timing attacks
-		userMatch := subtle.ConstantTimeCompare([]byte(username), []byte(adminUser)) == 1
-		passMatch := subtle.ConstantTimeCompare([]byte(password), []byte(adminPass)) == 1
+		// Both comparisons always run, so the response time does not tell which one failed
+		userMatch := constantTimeEqual(username, adminUser)
+		passMatch := constantTimeEqual(password, adminPass)
 
 		if !userMatch || !passMatch {
 			c.Response().Header().Set("WWW-Authenticate", `Basic realm="Admin Area"`)
 			return c.String(401, "Unauthorized")
+		}
+		return next(c)
+	}
+}
+
+// constantTimeEqual compares two secrets without leaking their content or length through timing.
+// subtle.ConstantTimeCompare returns early for inputs of different length, hence the hashing.
+func constantTimeEqual(a, b string) bool {
+	ha := sha256.Sum256([]byte(a))
+	hb := sha256.Sum256([]byte(b))
+	return subtle.ConstantTimeCompare(ha[:], hb[:]) == 1
+}
+
+// SameOriginOnly rejects state-changing requests that a browser sends from another site.
+// Browsers attach cached Basic Auth credentials to cross-site requests as well, so without this
+// check any website an admin visits could submit a form to the admin endpoints (CSRF).
+// Requests without browser metadata (curl, scripts) are not affected.
+func SameOriginOnly(next echo.HandlerFunc) echo.HandlerFunc {
+	protection := http.NewCrossOriginProtection()
+	return func(c *echo.Context) error {
+		if err := protection.Check(c.Request()); err != nil {
+			return c.String(http.StatusForbidden, "Cross-origin request rejected")
 		}
 		return next(c)
 	}
