@@ -7,7 +7,6 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// Config holds application configuration
 type Config struct {
 	BaseURL       string
 	SessionSecret string
@@ -19,7 +18,6 @@ type Config struct {
 	SentryDSN     string // SentryDSN is the Data Source Name for Sentry error tracking
 }
 
-// Load loads configuration from environment variables
 func Load() *Config {
 	godotenv.Load()
 
@@ -51,7 +49,6 @@ func Load() *Config {
 	}
 }
 
-// GetBaseURL returns the base URL from environment or default
 func GetBaseURL() string {
 	baseURL := os.Getenv("BASE_URL")
 	if baseURL == "" {
@@ -60,17 +57,14 @@ func GetBaseURL() string {
 	return baseURL
 }
 
-// GetSentryDSN returns the Sentry DSN from environment
 func GetSentryDSN() string {
 	return os.Getenv("SENTRY_DSN")
 }
 
-// IsProduction returns true if running in production environment
 func IsProduction() bool {
 	return os.Getenv("ENVIRONMENT") == "production"
 }
 
-// GetEnvironment returns the environment string (e.g., "production", "staging", "test", or "development")
 func GetEnvironment() string {
 	env := os.Getenv("ENVIRONMENT")
 	if env == "" {
@@ -79,12 +73,10 @@ func GetEnvironment() string {
 	return env
 }
 
-// GetUmamiScriptURL returns the Umami analytics script URL from environment
 func GetUmamiScriptURL() string {
 	return os.Getenv("UMAMI_SCRIPT_URL")
 }
 
-// GetUmamiWebsiteID returns the Umami website ID from environment
 func GetUmamiWebsiteID() string {
 	return os.Getenv("UMAMI_WEBSITE_ID")
 }

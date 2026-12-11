@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log"
@@ -13,7 +14,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-// extractFileNameFromURL extracts the filename from a MinIO/S3 storage URL
 func extractFileNameFromURL(imageURL string) (string, error) {
 	if imageURL == "" {
 		return "", fmt.Errorf("empty URL")
@@ -44,17 +44,7 @@ func extractFileNameFromURL(imageURL string) (string, error) {
 	return fileName, nil
 }
 
-// DeleteFromS3 extracts the file key from the image URL and deletes it from S3/MinIO
-func DeleteFromS3(ctx context.Context, imageURL string) error {
-	// Extract the filename from the URL path
-	// Example: http://minio:9000/id100-images/derive_1_1234567890.webp
-	// or: http://localhost:9000/id100-images/derive_1_1234567890.webp
-	fileName, err := extractFileNameFromURL(imageURL)
-	if err != nil {
-		return err
-	}
-
-	// Create S3 client
+func newS3Client(ctx context.Context) (*s3.Client, error) {
 	cfg, err := config.LoadDefaultConfig(ctx,
 		config.WithRegion(os.Getenv("S3_REGION")),
 		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
@@ -64,17 +54,47 @@ func DeleteFromS3(ctx context.Context, imageURL string) error {
 		),
 	)
 	if err != nil {
-		return fmt.Errorf("failed to load S3 config: %w", err)
+		return nil, fmt.Errorf("failed to load S3 config: %w", err)
 	}
 
-	s3Client := s3.NewFromConfig(cfg, func(o *s3.Options) {
+	return s3.NewFromConfig(cfg, func(o *s3.Options) {
 		if endpoint := os.Getenv("S3_ENDPOINT"); endpoint != "" {
 			o.BaseEndpoint = aws.String(endpoint)
 		}
 		o.UsePathStyle = true
-	})
+	}), nil
+}
 
-	// Delete the object from S3
+func UploadToS3(ctx context.Context, key string, body []byte, contentType string) error {
+	s3Client, err := newS3Client(ctx)
+	if err != nil {
+		return err
+	}
+
+	_, err = s3Client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(os.Getenv("S3_BUCKET")),
+		Key:         aws.String(key),
+		Body:        bytes.NewReader(body),
+		ContentType: aws.String(contentType),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to upload to S3: %w", err)
+	}
+	return nil
+}
+
+// DeleteFromS3 extracts the file key from the image URL and deletes it from S3/MinIO
+func DeleteFromS3(ctx context.Context, imageURL string) error {
+	fileName, err := extractFileNameFromURL(imageURL)
+	if err != nil {
+		return err
+	}
+
+	s3Client, err := newS3Client(ctx)
+	if err != nil {
+		return err
+	}
+
 	_, err = s3Client.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket: aws.String(os.Getenv("S3_BUCKET")),
 		Key:    aws.String(fileName),

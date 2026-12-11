@@ -6,7 +6,6 @@ import (
 )
 
 func TestEnsureFullImageURL(t *testing.T) {
-	// Set MinIO configuration
 	os.Setenv("S3_PUBLIC_URL", "http://localhost:9000")
 	os.Setenv("S3_BUCKET", "id100-images")
 
@@ -30,7 +29,6 @@ func TestEnsureFullImageURL(t *testing.T) {
 }
 
 func TestEnsureFullImageURLFallback(t *testing.T) {
-	// Test fallback when S3_PUBLIC_URL is not set
 	os.Unsetenv("S3_PUBLIC_URL")
 	os.Setenv("S3_ENDPOINT", "http://minio:9000")
 	os.Setenv("S3_BUCKET", "id100-images")
@@ -42,7 +40,6 @@ func TestEnsureFullImageURLFallback(t *testing.T) {
 		t.Fatalf("want=%q got=%q", want, got)
 	}
 
-	// Test default fallback when neither is set
 	os.Unsetenv("S3_PUBLIC_URL")
 	os.Unsetenv("S3_ENDPOINT")
 	os.Setenv("S3_BUCKET", "id100-images")

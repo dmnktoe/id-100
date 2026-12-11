@@ -4,13 +4,19 @@ import (
 	"net/http"
 
 	"github.com/labstack/echo/v5"
+	echomw "github.com/labstack/echo/v5/middleware"
 
 	"id-100/internal/handlers/admin"
 	"id-100/internal/handlers/app"
 	"id-100/internal/middleware"
 )
 
-// RegisterRoutes registers all application routes
+// maxUploadBodyBytes caps the request body of an image upload. Phone photos are a few MB;
+// without a limit a single request could fill the server's memory and temp storage.
+const maxUploadBodyBytes = 32 << 20
+
+const maxFormBodyBytes = 64 << 10
+
 func RegisterRoutes(e *echo.Echo, baseURL string) {
 	e.GET("/health", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{
@@ -21,18 +27,19 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 
 	e.GET("/api/stats", StatsHandler)
 
-	// Sitemap for SEO
 	e.GET("/sitemap.xml", SitemapHandler)
+	e.GET("/robots.txt", RobotsHandler)
 
 	e.Static("/static", "web/static")
 
 	e.GET("/", app.DerivenHandler)
 	e.GET("/id/:number", app.DeriveHandler)
 
-	// Upload routes - protected by token middleware with session support
+	// Upload routes: authenticated by the bag's upload token (QR code) or the session cookie
 	e.GET("/upload", app.UploadGetHandler, middleware.TokenWithSession)
-	e.POST("/upload", app.UploadPostHandler, middleware.TokenWithSession)
-	e.POST("/upload/set-name", app.SetPlayerNameHandler, middleware.TokenWithSession)
+	e.POST("/upload", app.UploadPostHandler,
+		echomw.BodyLimit(maxUploadBodyBytes), middleware.TokenWithSession, middleware.UploadQuota)
+	e.POST("/upload/set-name", app.SetPlayerNameHandler, middleware.TokenForNameEntry)
 	e.POST("/upload/end-session", app.EndSessionHandler, middleware.TokenWithSession)
 	e.POST("/upload/contributions/:id/delete", app.UserDeleteContributionHandler, middleware.TokenWithSession)
 
@@ -40,10 +47,9 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 	e.GET("/impressum", app.ImpressumHandler)
 	e.GET("/datenschutz", app.DatenschutzHandler)
 	e.GET("/werkzeug-anfordern", app.RequestBagHandler)
-	e.POST("/werkzeug-anfordern", app.RequestBagPostHandler)
+	e.POST("/werkzeug-anfordern", app.RequestBagPostHandler, echomw.BodyLimit(maxFormBodyBytes))
 
-	// Admin routes for token management
-	adminGroup := e.Group("/admin", middleware.BasicAuth)
+	adminGroup := e.Group("/admin", middleware.SameOriginOnly, middleware.BasicAuth)
 	adminGroup.GET("", admin.AdminDashboardHandler)
 	adminGroup.GET("/tokens", admin.AdminTokenListHandler)
 	adminGroup.POST("/tokens", func(c *echo.Context) error {
@@ -57,9 +63,7 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 		return admin.AdminDownloadQRHandler(c, baseURL)
 	})
 
-	// Werkzeug request management
 	adminGroup.POST("/werkzeug-anfragen/:id/complete", admin.AdminBagRequestCompleteHandler)
 
-	// Contribution deletion
 	adminGroup.POST("/contributions/:id/delete", admin.AdminDeleteContributionHandler)
 }

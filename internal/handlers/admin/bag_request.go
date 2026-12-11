@@ -1,18 +1,16 @@
 package admin
 
 import (
-	"context"
-	"log"
+	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/labstack/echo/v5"
 
+	"id-100/internal/logger"
 	"id-100/internal/repository"
-	"id-100/internal/sentryhelper"
 )
 
-// AdminBagRequestCompleteHandler marks a bag request as handled
 func AdminBagRequestCompleteHandler(c *echo.Context) error {
 	idStr := c.Param("id")
 	id, err := strconv.Atoi(idStr)
@@ -20,10 +18,9 @@ func AdminBagRequestCompleteHandler(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid id"})
 	}
 
-	rowsAffected, err := repository.MarkBagRequestHandled(context.Background(), id)
+	rowsAffected, err := repository.MarkBagRequestHandled(c.Request().Context(), id)
 	if err != nil {
-		log.Printf("Failed to mark bag_request handled: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "mark bag request handled", err, slog.Int("bag_request_id", id))
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "server error"})
 	}
 

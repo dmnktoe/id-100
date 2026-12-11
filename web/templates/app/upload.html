@@ -2,29 +2,37 @@
 <div class="container upload">
   <div class="current-player">
     {{if .CurrentPlayer}}👤 {{.CurrentPlayer}}{{end}}
-    {{if .CurrentPlayer}}<button class="btn-end-session" onclick="endSession()">Session beenden</button>{{end}}
+    {{if .CurrentPlayer}}<button type="button" class="btn-end-session" onclick="endSession()">Session beenden</button>{{end}}
   </div>
   <h2 class="page-title">Dokumentation hochladen</h2>
 
-  <form action="/upload?token={{.Token}}" method="POST" enctype="multipart/form-data" id="uploadForm">
-      <input type="hidden" name="token" value="{{.Token}}">
+  {{if .JustUploaded}}
+  <p class="upload-notice" id="uploadResult" role="status">✅ Dein Beitrag wurde hochgeladen.</p>
+  {{end}}
+
+  {{if .LimitReached}}
+  <p class="form-note">🎯 Du hast das maximale Upload-Limit von {{.MaxUploads}} Beiträgen erreicht.</p>
+  {{else}}
+  <form action="/upload" method="POST" enctype="multipart/form-data" id="uploadForm">
       <div class="form-group">
         <label for="deriveInput">Aufgabe</label>
         <select name="derive_number" id="deriveInput" class="autocomplete-input" required>
           <option value="" disabled {{if not .SelectedNumber}}selected{{end}}>Bitte wählen...</option>
           {{range .Deriven}}
-          <option value="{{.Number}}" {{if index $.UploadedNumbers (printf "%d" .Number)}}disabled class="uploaded" title="Du hast bereits hochgeladen"{{end}} {{if eq $.SelectedNumber (printf "%d" .Number)}}selected{{end}}>🆔 {{.Number}}{{if index $.UploadedNumbers (printf "%d" .Number)}} (hast du schon bearbeitet){{end}}</option>
+          <option value="{{.Number}}" data-points="{{.Points}}" data-description="{{.Description}}" {{if index $.UploadedNumbers (printf "%d" .Number)}}disabled class="uploaded" title="Du hast bereits hochgeladen"{{end}} {{if eq $.SelectedNumber (printf "%d" .Number)}}selected{{end}}>🆔 {{.Number}}{{if index $.UploadedNumbers (printf "%d" .Number)}} (hast du schon bearbeitet){{end}}</option>
           {{end}}
         </select>
+        <p class="task-preview" id="taskPreview" aria-live="polite" hidden></p>
         <small class="form-note">Für ausgegraute IDs existiert bereits eine Dokumentation von dir.</small>
       </div>
 
       <div class="form-group">
-        <label>Bild</label>
+        <label for="fileInput">Bild</label>
         <div id="drop-zone">
-          <span id="drop-text">Bild ablegen oder klicken</span>
-          <input type="file" name="image" id="fileInput" hidden accept="image/*" required>
-          <img id="preview" src="#" alt="Preview">
+          <input type="file" name="image" id="fileInput" accept="image/*" required>
+          <span id="drop-text">Foto aufnehmen oder auswählen</span>
+          <img id="preview" alt="Vorschau des ausgewählten Bildes" hidden>
+          <span class="drop-file" id="dropFile" hidden></span>
         </div>
       </div>
 
@@ -34,8 +42,15 @@
         <small class="form-note"><span id="charCount">0</span>/100</small>
       </div>
 
+      <p class="form-error" id="uploadError" role="alert" hidden></p>
+      <div class="upload-progress" id="uploadProgress" role="progressbar" aria-label="Upload-Fortschritt" aria-valuemin="0" aria-valuemax="100" hidden>
+        <div class="upload-progress-bar" id="uploadProgressBar"></div>
+      </div>
+
       <button type="submit" class="btn-black submit-btn" id="submitBtn">Hochladen</button>
+      <small class="form-note upload-remaining">Noch {{.RemainingUploads}} von {{.MaxUploads}} Uploads frei.</small>
     </form>
+  {{end}}
 
   <!-- Punktzahl -->
   <div class="score-display">
@@ -50,11 +65,11 @@
       {{range .SessionContribs}}
       <div class="session-card" id="session-upload-{{index . "id"}}">
         <div class="session-img-wrapper">
-          <img class="lazy blur-up" data-src="{{index . "image_url"}}" data-lqip="{{index . "image_lqip"}}" src="{{if index . "image_lqip"}}{{index . "image_lqip"}}{{else}}data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'/>{{end}}" loading="lazy" alt="upload">
+          <img class="lazy blur-up" data-src="{{index . "image_url"}}" data-lqip="{{index . "image_lqip"}}" src="{{placeholderSrc (index . "image_lqip")}}" loading="lazy" alt="Dein Beitrag zu ID {{index . "number"}}">
         </div>
         <div class="session-meta">
           🆔 {{index . "number"}}
-          <button class="session-delete-btn" onclick="deleteSessionUpload({{index . "id"}}, this)" title="Löschen">🗑️</button>
+          <button type="button" class="session-delete-btn" onclick="deleteSessionUpload({{index . "id"}}, this)" title="Löschen" aria-label="Beitrag zu ID {{index . "number"}} löschen">🗑️</button>
         </div>
       </div>
       {{end}}

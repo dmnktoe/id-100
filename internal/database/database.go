@@ -7,12 +7,12 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"id-100/internal/logger"
 )
 
-// DB is the database connection pool
 var DB *pgxpool.Pool
 
-// Init initializes the database connection and runs migrations
 func Init() {
 	connStr := os.Getenv("DATABASE_URL")
 
@@ -22,35 +22,27 @@ func Init() {
 		log.Fatal(err)
 	}
 
-	// Run migrations from migration files
 	runMigrations()
 }
 
-// Close closes the database connection
 func Close() {
 	if DB != nil {
 		DB.Close()
 	}
 }
 
-// GetFooterStats fetches creative database statistics
+// GetFooterStats fetches the numbers shown in the footer of every page. On an error the
+// footer shows zeros instead of failing the page.
 func GetFooterStats() (totalDeriven, totalContribs, activeUsers, totalCities int, lastActivity sql.NullTime) {
-	// Count total deriven
-	DB.QueryRow(context.Background(), "SELECT COUNT(*) FROM deriven").Scan(&totalDeriven)
-
-	// Count total contributions
-	DB.QueryRow(context.Background(), "SELECT COUNT(*) FROM contributions").Scan(&totalContribs)
-
-	// Count active users (users who contributed)
-	DB.QueryRow(context.Background(), "SELECT COUNT(DISTINCT user_name) FROM contributions WHERE user_name != ''").Scan(&activeUsers)
-
-	// Count distinct cities
-	DB.QueryRow(context.Background(), "SELECT COUNT(DISTINCT user_city) FROM contributions WHERE user_city IS NOT NULL AND user_city != ''").Scan(&totalCities)
-
-	// Get last activity timestamp
-	err := DB.QueryRow(context.Background(), "SELECT MAX(created_at) FROM contributions").Scan(&lastActivity)
+	err := DB.QueryRow(context.Background(), `
+		SELECT (SELECT COUNT(*) FROM deriven),
+		       COUNT(*),
+		       COUNT(DISTINCT NULLIF(user_name, '')),
+		       COUNT(DISTINCT NULLIF(user_city, '')),
+		       MAX(created_at)
+		FROM contributions`).Scan(&totalDeriven, &totalContribs, &activeUsers, &totalCities, &lastActivity)
 	if err != nil {
-		log.Printf("Error fetching last activity: %v", err)
+		logger.Warn(context.Background(), "fetch footer stats", err)
 	}
 
 	return

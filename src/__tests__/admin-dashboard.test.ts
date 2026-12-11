@@ -1,6 +1,3 @@
-/**
- * Tests for admin-dashboard module
- */
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import {
   initAdminDashboard,
@@ -131,6 +128,31 @@ describe("initAdminDashboard", () => {
       expect(window.alert).toHaveBeenCalledWith("Fehler: Invalid request");
     });
   });
+
+  it("should name the status when creating a token is answered with plain text", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'C'")),
+    });
+    global.fetch = mockFetch;
+
+    document.body.innerHTML = `
+      <form id="createTokenForm">
+        <input id="bagName" value="Werkzeug #1" />
+        <input id="maxUploads" value="100" />
+      </form>
+      <div id="createResult"></div>
+    `;
+    initAdminDashboard();
+    document
+      .getElementById("createTokenForm")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => {
+      expect(window.alert).toHaveBeenCalledWith("Fehler: Anfrage fehlgeschlagen (403)");
+    });
+  });
 });
 
 describe("resetToken", () => {
@@ -147,6 +169,7 @@ describe("resetToken", () => {
 
   it("should reset token when confirmed", async () => {
     const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
       json: () => Promise.resolve({ message: "Token reset" }),
     });
     global.fetch = mockFetch;
@@ -179,6 +202,21 @@ describe("resetToken", () => {
 
     expect(window.alert).toHaveBeenCalledWith("Fehler: Network error");
   });
+
+  it("should not report success when the server answers with a plain-text error", async () => {
+    // The token handlers answer 404/500 as plain text
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'T'")),
+    });
+    global.fetch = mockFetch;
+
+    await resetToken(1, "Test Token");
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Anfrage fehlgeschlagen (404)");
+    expect(window.location.reload).not.toHaveBeenCalled();
+  });
 });
 
 describe("deactivateToken", () => {
@@ -195,6 +233,7 @@ describe("deactivateToken", () => {
 
   it("should deactivate token when confirmed", async () => {
     const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
       json: () => Promise.resolve({ status: "deactivated" }),
     });
     global.fetch = mockFetch;
@@ -205,6 +244,20 @@ describe("deactivateToken", () => {
     expect(mockFetch).toHaveBeenCalledWith("/admin/tokens/1/deactivate", { method: "POST" });
     expect(window.alert).toHaveBeenCalledWith("deactivated");
     expect(window.location.reload).toHaveBeenCalled();
+  });
+
+  it("should not report success when deactivation fails", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'D'")),
+    });
+    global.fetch = mockFetch;
+
+    await deactivateToken(1, "Test Token");
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Anfrage fehlgeschlagen (500)");
+    expect(window.location.reload).not.toHaveBeenCalled();
   });
 });
 
@@ -222,6 +275,7 @@ describe("updateQuota", () => {
 
   it("should update quota with valid value", async () => {
     const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
       json: () => Promise.resolve({ max_uploads: 200 }),
     });
     global.fetch = mockFetch;
@@ -237,6 +291,22 @@ describe("updateQuota", () => {
     });
     expect(window.alert).toHaveBeenCalledWith("✅ Kontingent auf 200 aktualisiert");
     expect(window.location.reload).toHaveBeenCalled();
+  });
+
+  it("should show the server's error instead of a success message", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: () => Promise.resolve({ error: "max_uploads must be greater than 0" }),
+    });
+    global.fetch = mockFetch;
+
+    document.body.innerHTML = '<input id="quota-1" value="200" />';
+
+    await updateQuota(1);
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: max_uploads must be greater than 0");
+    expect(window.location.reload).not.toHaveBeenCalled();
   });
 
   it("should reject quota value of 0", async () => {
@@ -402,6 +472,19 @@ describe("markBagRequestDone", () => {
 
     expect(window.alert).toHaveBeenCalledWith("Fehler: Server error");
   });
+
+  it("should name the status when the server answers with plain text", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'C'")),
+    });
+    global.fetch = mockFetch;
+
+    await markBagRequestDone(1, document.createElement("button"));
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Anfrage fehlgeschlagen (403)");
+  });
 });
 
 describe("deleteContribution", () => {
@@ -443,7 +526,6 @@ describe("deleteContribution", () => {
     expect(card?.style.opacity).toBe("0");
     expect(card?.style.transition).toBe("opacity 0.3s");
 
-    // Fast-forward time
     vi.advanceTimersByTime(300);
     expect(document.getElementById("contrib-1")).toBeNull();
   });
@@ -470,5 +552,18 @@ describe("deleteContribution", () => {
     await deleteContribution(1, btn);
 
     expect(window.alert).toHaveBeenCalledWith("Fehler: Not found");
+  });
+
+  it("should name the status when the server answers with plain text", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'C'")),
+    });
+    global.fetch = mockFetch;
+
+    await deleteContribution(1, document.createElement("button"));
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Anfrage fehlgeschlagen (403)");
   });
 });

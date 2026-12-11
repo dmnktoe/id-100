@@ -13,30 +13,24 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-// Migration represents a database migration
 type Migration struct {
 	Version int
 	Name    string
 	SQL     string
 }
 
-// runMigrations executes all pending database migrations
 func runMigrations() {
 	ctx := context.Background()
 
-	// Create migrations tracking table
 	createMigrationsTable(ctx)
 
-	// Get all migrations
 	migrations, err := loadMigrations()
 	if err != nil {
 		log.Fatalf("Failed to load migrations: %v", err)
 	}
 
-	// Get applied migrations
 	applied := getAppliedMigrations(ctx)
 
-	// Run pending migrations
 	for _, migration := range migrations {
 		if applied[migration.Version] {
 			log.Printf("Migration %03d_%s already applied, skipping", migration.Version, migration.Name)
@@ -50,14 +44,12 @@ func runMigrations() {
 			log.Fatalf("Failed to begin transaction for migration %d: %v", migration.Version, err)
 		}
 
-		// Execute migration SQL
 		_, err = tx.Exec(ctx, migration.SQL)
 		if err != nil {
 			tx.Rollback(ctx)
 			log.Fatalf("Failed to execute migration %d: %v", migration.Version, err)
 		}
 
-		// Record migration as applied
 		_, err = tx.Exec(ctx,
 			"INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, NOW())",
 			migration.Version, migration.Name)
@@ -77,7 +69,6 @@ func runMigrations() {
 	log.Println("All migrations completed successfully")
 }
 
-// createMigrationsTable creates the schema_migrations tracking table
 func createMigrationsTable(ctx context.Context) {
 	_, err := DB.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -91,7 +82,6 @@ func createMigrationsTable(ctx context.Context) {
 	}
 }
 
-// loadMigrations reads all migration files from the embedded filesystem
 func loadMigrations() ([]Migration, error) {
 	entries, err := migrationsFS.ReadDir("migrations")
 	if err != nil {
@@ -113,13 +103,11 @@ func loadMigrations() ([]Migration, error) {
 			continue
 		}
 
-		// Read migration content
 		content, err := migrationsFS.ReadFile(filepath.Join("migrations", name))
 		if err != nil {
 			return nil, fmt.Errorf("failed to read migration %s: %w", name, err)
 		}
 
-		// Extract name without version and extension
 		migrationName := strings.TrimSuffix(name, ".sql")
 		migrationName = strings.TrimPrefix(migrationName, fmt.Sprintf("%03d_", version))
 
@@ -130,7 +118,6 @@ func loadMigrations() ([]Migration, error) {
 		})
 	}
 
-	// Sort migrations by version
 	sort.Slice(migrations, func(i, j int) bool {
 		return migrations[i].Version < migrations[j].Version
 	})
@@ -138,7 +125,6 @@ func loadMigrations() ([]Migration, error) {
 	return migrations, nil
 }
 
-// getAppliedMigrations returns a map of applied migration versions
 func getAppliedMigrations(ctx context.Context) map[int]bool {
 	rows, err := DB.Query(ctx, "SELECT version FROM schema_migrations")
 	if err != nil {

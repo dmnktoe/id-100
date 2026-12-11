@@ -406,7 +406,9 @@ main {
   font-weight: 400;
   display: grid;
   place-items: center;
-  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+  transition:
+    transform var(--transition-fast),
+    box-shadow var(--transition-fast);
 }
 
 .product-slideshow .swiper-button-prev:hover,
@@ -450,7 +452,9 @@ svg.swiper-navigation-icon {
   display: grid;
   place-items: center;
   font-size: 0.95rem;
-  transition: transform var(--transition-fast), opacity var(--transition-fast);
+  transition:
+    transform var(--transition-fast),
+    opacity var(--transition-fast);
 }
 
 .product-slideshow .swiper-pagination-bullet::before {
@@ -1096,6 +1100,10 @@ svg.swiper-navigation-icon {
   max-width: 580px;
 }
 
+.container.upload [hidden] {
+  display: none;
+}
+
 /* Session uploads grid inside upload form container */
 .session-uploads {
   margin-top: 1.5rem;
@@ -1289,7 +1297,7 @@ datalist option:hover {
 }
 
 /* Visual indicator when city is selected */
-input[list].city-selected {
+#playerCity.city-selected {
   border-color: rgba(0, 128, 0, 0.3);
   background: rgba(0, 255, 0, 0.02);
 }
@@ -1325,6 +1333,7 @@ input[type="text"]:focus {
 }
 
 #drop-zone {
+  position: relative;
   border: var(--border-dashed);
   padding: var(--pad-2xl) var(--pad-lg);
   text-align: center;
@@ -1351,12 +1360,78 @@ input[type="text"]:focus {
   letter-spacing: var(--letter-spacing-tight);
 }
 
+/* The file input covers the drop zone: tapping, dropping and the keyboard work natively */
+#drop-zone input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#drop-zone:focus-within {
+  border-color: rgba(0, 0, 0, 0.4);
+  background: var(--white);
+}
+
 #preview {
-  display: none;
-  margin-top: var(--pad-md);
+  display: block;
+  margin: 0 auto;
   max-width: 100%;
+  max-height: 50vh;
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-sm);
+}
+
+#preview[hidden] {
+  display: none;
+}
+
+.drop-file {
+  display: block;
+  margin-top: var(--pad-sm);
+  color: var(--gray-600);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.task-preview {
+  margin: var(--pad-sm) 0 0;
+  padding: var(--pad-md);
+  background: var(--gray-50);
+  border: var(--border-light);
+  border-radius: var(--radius-sm);
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+
+.upload-notice {
+  margin: 0 0 var(--pad-lg);
+  padding: var(--pad-md);
+  background: rgba(46, 125, 50, 0.08);
+  border-radius: var(--radius-sm);
+  color: #2e7d32;
+  font-weight: 500;
+}
+
+.upload-progress {
+  height: 6px;
+  margin-top: var(--pad-md);
+  background: var(--gray-100);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.upload-progress-bar {
+  width: 0;
+  height: 100%;
+  background: var(--black);
+  transition: width var(--transition-fast);
+}
+
+.upload-remaining {
+  text-align: center;
 }
 
 .submit-btn {
@@ -2011,129 +2086,9 @@ datalist {
   background: var(--gray-400);
 }
 
-/* Form Status Section */
-.form-status {
-  margin-top: var(--pad-xl);
-  padding: var(--pad-md);
-  background: var(--bg-glass);
-  border: var(--border-light);
-  border-radius: var(--radius-md);
-}
-
-.form-status h4 {
-  margin: 0 0 var(--pad-sm) 0;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--gray-600);
-}
-
-.form-status ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.form-status li {
-  padding: var(--pad-xs) 0;
-  font-size: 0.85rem;
-  transition: color var(--transition-fast);
-}
-
 /* Button disabled state */
 button.disabled,
 button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-/* ========================================
-   COOKIE BANNER
-   ======================================== */
-.cookie-banner {
-  position: fixed;
-  bottom: var(--pad);
-  left: var(--pad);
-  right: var(--pad);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap-md);
-  padding: var(--pad-md) var(--pad-lg);
-  background: var(--bg-glass);
-  backdrop-filter: var(--backdrop-blur);
-  -webkit-backdrop-filter: var(--backdrop-blur);
-  border: var(--border-light);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
-  z-index: 9999;
-  animation: cookieBannerIn 0.3s ease forwards;
-}
-
-.cookie-banner-hidden {
-  animation: cookieBannerOut 0.3s ease forwards;
-}
-
-.cookie-banner-text {
-  font-size: 0.85rem;
-  color: var(--gray-800);
-  letter-spacing: var(--letter-spacing-tight);
-  margin: 0;
-}
-
-.cookie-banner-text a {
-  color: var(--black);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.cookie-banner-accept {
-  flex-shrink: 0;
-  padding: 0.4rem 1.2rem;
-  background: var(--black);
-  color: var(--white);
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: 0.85rem;
-  font-weight: 600;
-  cursor: pointer;
-  letter-spacing: var(--letter-spacing-tight);
-  transition: opacity var(--transition-fast);
-}
-
-.cookie-banner-accept:hover {
-  opacity: 0.8;
-}
-
-@keyframes cookieBannerIn {
-  from {
-    opacity: 0;
-    transform: translateY(1rem);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes cookieBannerOut {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(1rem);
-  }
-}
-
-@media (max-width: 480px) {
-  .cookie-banner {
-    flex-direction: column;
-    align-items: stretch;
-    text-align: center;
-  }
-
-  .cookie-banner-accept {
-    width: 100%;
-  }
 }

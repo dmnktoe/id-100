@@ -3,6 +3,7 @@
  * keeping the URL (page/city filters) in sync for deep-linking and back/forward.
  */
 
+import { logger } from "./logger";
 import { initLazyImages } from "./lazy-images";
 import {
   buildHistoryUrl,
@@ -20,6 +21,8 @@ function createPartialFetcher(): (url: string) => Promise<string> {
     if (!pending) {
       pending = fetch(url).then((res) => {
         if (!res.ok) throw new Error(`drawer partial failed: ${res.status}`);
+        // An unknown id redirects to the overview, which is a whole page and not a fragment
+        if (res.redirected) throw new Error("drawer partial was redirected");
         return res.text();
       });
       pending.catch(() => cache.delete(url)); // allow retry after a failed request
@@ -27,6 +30,11 @@ function createPartialFetcher(): (url: string) => Promise<string> {
     }
     return pending;
   };
+}
+
+/** Clicks that ask for a new tab or window (modifier keys, middle button) stay with the browser. */
+function opensElsewhere(e: MouseEvent): boolean {
+  return e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
 }
 
 /** Resolve the drawer target for an id card from its href (or nested anchor). */
@@ -102,13 +110,16 @@ class DrawerController {
     try {
       initLazyImages(this.panel, this.panel);
     } catch (e) {
-      console.warn("initLazyImages failed", e);
+      logger.warn("load drawer images", e);
     }
   }
 
   private syncHistory(target: DrawerTarget | null, pushState: boolean): void {
     if (pushState && target) {
-      history.pushState({ drawer: true, target }, "", buildHistoryUrl(target));
+      // A second open over an open drawer (double click) reuses its entry, so one step back
+      // still closes the drawer
+      const method = this.panel.dataset.drawerPushed === "true" ? "replaceState" : "pushState";
+      history[method]({ drawer: true, target }, "", buildHistoryUrl(target));
       this.panel.dataset.drawerPushed = "true";
     } else {
       this.panel.dataset.drawerPushed = "false";
@@ -140,7 +151,6 @@ export function initDrawer(): void {
       drawer.open(html, target, pushState, trigger)
     );
 
-  // dismiss: backdrop click + Escape
   backdrop.addEventListener("click", () => drawer.close(true));
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && drawer.isOpen) {
@@ -159,23 +169,22 @@ export function initDrawer(): void {
   document.addEventListener("pointerenter", prefetch, true);
   document.addEventListener("touchstart", prefetch, { passive: true });
 
-  // open id cards in the drawer
   document.addEventListener("click", (e) => {
-    if (!(e.target instanceof Element)) return;
+    if (!(e.target instanceof Element) || opensElsewhere(e)) return;
     const card = e.target.closest<HTMLElement>(".id-card");
     if (!card) return;
     const target = targetFromCard(card);
     if (!target) return;
     e.preventDefault();
     openTarget(target, true, card).catch((err) => {
-      console.error(err);
+      logger.warn("open drawer", err, { url: buildHistoryUrl(target) });
       window.location.href = buildHistoryUrl(target);
     });
   });
 
   // open simple drawer links (e.g. "werkzeug anfordern") without a history entry
   document.addEventListener("click", (e) => {
-    if (!(e.target instanceof Element)) return;
+    if (!(e.target instanceof Element) || opensElsewhere(e)) return;
     const link = e.target.closest<HTMLAnchorElement>(".drawer-link");
     if (!link) return;
     const href = link.getAttribute("href");
@@ -185,12 +194,11 @@ export function initDrawer(): void {
     fetchPartial(url)
       .then((html) => drawer.open(html, null, false, link))
       .catch((err) => {
-        console.error(err);
+        logger.warn("open drawer link", err, { href });
         window.location.href = href;
       });
   });
 
-  // sync drawer with browser back/forward
   window.addEventListener("popstate", () => {
     const target = parseDrawerLocation(window.location);
     if (!target) {
@@ -199,6 +207,6 @@ export function initDrawer(): void {
     }
     // only hijack navigation when there is a grid to drawer over
     if (!drawer.isOpen && !document.querySelector(".id-grid")) return;
-    openTarget(target, false).catch((err) => console.error(err));
+    openTarget(target, false).catch((err) => logger.error("restore drawer from history", err));
   });
 }

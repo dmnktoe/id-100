@@ -1,15 +1,97 @@
-/**
- * Tests for upload module
- */
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { initUpload, deleteSessionUpload, endSession } from "../lib/upload";
 
+/** Records what the page sends and lets a test answer like the server */
+class FakeXHR {
+  static last: FakeXHR;
+  method = "";
+  url = "";
+  headers: Record<string, string> = {};
+  body: FormData | null = null;
+  status = 0;
+  responseText = "";
+  upload = new EventTarget();
+  private events = new EventTarget();
+
+  constructor() {
+    FakeXHR.last = this;
+  }
+  open(method: string, url: string): void {
+    this.method = method;
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string): void {
+    this.headers[name] = value;
+  }
+  addEventListener(type: string, listener: EventListener): void {
+    this.events.addEventListener(type, listener);
+  }
+  send(body: FormData): void {
+    this.body = body;
+  }
+  progress(loaded: number, total: number): void {
+    const event = new Event("progress") as any;
+    event.lengthComputable = true;
+    event.loaded = loaded;
+    event.total = total;
+    this.upload.dispatchEvent(event);
+  }
+  respond(status: number, body: unknown): void {
+    this.status = status;
+    this.responseText = typeof body === "string" ? body : JSON.stringify(body);
+    this.events.dispatchEvent(new Event("load"));
+  }
+  fail(): void {
+    this.events.dispatchEvent(new Event("error"));
+  }
+}
+
+const UPLOAD_PAGE = `
+  <form action="/upload" method="POST" id="uploadForm">
+    <select id="deriveInput" name="derive_number">
+      <option value="" disabled selected>Bitte wählen...</option>
+      <option value="1" data-points="1" data-description="Dokumentiere ein Objekt.">1</option>
+      <option value="2" data-points="3" data-description="Miss fünf Bordsteinkanten.">2</option>
+      <option value="3" data-points="2" data-description="Schon erledigt." disabled>3</option>
+    </select>
+    <p id="taskPreview" hidden></p>
+    <div id="drop-zone">
+      <input type="file" id="fileInput" name="image" />
+      <span id="drop-text">Foto aufnehmen oder auswählen</span>
+      <img id="preview" hidden />
+      <span id="dropFile" hidden></span>
+    </div>
+    <input type="text" id="commentInput" name="comment" />
+    <span id="charCount">0</span>
+    <p id="uploadError" hidden></p>
+    <div id="uploadProgress" hidden><div id="uploadProgressBar"></div></div>
+    <button type="submit" id="submitBtn">Hochladen</button>
+  </form>
+`;
+
+function selectFile(file: File): void {
+  const fileInput = document.getElementById("fileInput") as HTMLInputElement;
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(file);
+  fileInput.files = dataTransfer.files;
+  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function submitForm(): Event {
+  const form = document.getElementById("uploadForm") as HTMLFormElement;
+  const event = new Event("submit", { bubbles: true, cancelable: true });
+  form.dispatchEvent(event);
+  return event;
+}
+
 describe("initUpload", () => {
   beforeEach(() => {
-    document.body.innerHTML = "";
+    document.body.innerHTML = UPLOAD_PAGE;
     global.fetch = vi.fn();
     window.alert = vi.fn();
-    // Mock location
+    vi.stubGlobal("XMLHttpRequest", FakeXHR);
+    URL.createObjectURL = vi.fn(() => "blob:preview");
+    URL.revokeObjectURL = vi.fn();
     delete (window as any).location;
     window.location = {
       ...window.location,
@@ -21,6 +103,7 @@ describe("initUpload", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -29,209 +112,209 @@ describe("initUpload", () => {
     expect(() => initUpload()).not.toThrow();
   });
 
-  it("should setup drag and drop functionality", () => {
-    document.body.innerHTML = `
-      <div id="drop-zone">
-        <span id="drop-text">Drop here</span>
-      </div>
-      <input type="file" id="fileInput" />
-      <img id="preview" />
-    `;
+  it("should show the text and points of the selected task", () => {
+    initUpload();
+
+    const select = document.getElementById("deriveInput") as HTMLSelectElement;
+    const preview = document.getElementById("taskPreview") as HTMLElement;
+    expect(preview.hidden).toBe(true);
+
+    select.value = "2";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(preview.hidden).toBe(false);
+    expect(preview.textContent).toBe("ID 2 · 3 PunkteMiss fünf Bordsteinkanten.");
+
+    select.value = "1";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(preview.textContent).toContain("ID 1 · 1 Punkt");
+    expect(preview.textContent).not.toContain("Punkte");
+  });
+
+  it("should not keep an already uploaded task selected", () => {
+    const select = document.getElementById("deriveInput") as HTMLSelectElement;
+    select.value = "3";
 
     initUpload();
 
+    expect(select.value).toBe("");
+    expect((document.getElementById("taskPreview") as HTMLElement).hidden).toBe(true);
+  });
+
+  it("should highlight the drop zone while a file is dragged over it", () => {
+    initUpload();
     const dropZone = document.getElementById("drop-zone") as HTMLElement;
 
-    // Test dragover
-    const dragoverEvent = new DragEvent("dragover", { bubbles: true, cancelable: true });
-    dropZone.dispatchEvent(dragoverEvent);
+    dropZone.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true }));
     expect(dropZone.classList.contains("active")).toBe(true);
 
-    // Test dragleave
-    const dragleaveEvent = new DragEvent("dragleave", { bubbles: true });
-    dropZone.dispatchEvent(dragleaveEvent);
+    dropZone.dispatchEvent(new DragEvent("dragleave", { bubbles: true }));
     expect(dropZone.classList.contains("active")).toBe(false);
   });
 
-  it("should update preview when file is selected", async () => {
-    document.body.innerHTML = `
-      <div id="drop-zone">
-        <span id="drop-text">Drop here</span>
-      </div>
-      <input type="file" id="fileInput" />
-      <img id="preview" style="display: none;" />
-    `;
-
+  it("should show a preview and the file name of the selected image", () => {
     initUpload();
 
-    const fileInput = document.getElementById("fileInput") as HTMLInputElement;
+    selectFile(new File(["test"], "foto.png", { type: "image/png" }));
+
     const preview = document.getElementById("preview") as HTMLImageElement;
-    const dropText = document.getElementById("drop-text") as HTMLElement;
+    expect(preview.hidden).toBe(false);
+    expect(preview.getAttribute("src")).toBe("blob:preview");
+    expect((document.getElementById("drop-text") as HTMLElement).hidden).toBe(true);
+    expect((document.getElementById("dropFile") as HTMLElement).textContent).toContain("foto.png");
+    expect((document.getElementById("uploadError") as HTMLElement).hidden).toBe(true);
+  });
 
-    // Create a mock file
-    const file = new File(["test"], "test.png", { type: "image/png" });
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(file);
-    fileInput.files = dataTransfer.files;
+  it("should refuse a file that is not an image", () => {
+    initUpload();
 
-    // Trigger change event
-    const changeEvent = new Event("change", { bubbles: true });
-    fileInput.dispatchEvent(changeEvent);
+    selectFile(new File(["%PDF"], "scan.pdf", { type: "application/pdf" }));
 
-    // FileReader is async, wait for it to complete
-    await vi.waitFor(() => {
-      expect(preview.style.display).toBe("block");
-      expect(dropText.style.display).toBe("none");
-    });
+    const error = document.getElementById("uploadError") as HTMLElement;
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toContain("kein Bild");
+    expect((document.getElementById("preview") as HTMLImageElement).hidden).toBe(true);
+    expect((document.getElementById("fileInput") as HTMLInputElement).value).toBe("");
+  });
+
+  it("should refuse an image the server would reject as too large", () => {
+    initUpload();
+
+    const huge = new File(["x"], "riesig.jpg", { type: "image/jpeg" });
+    Object.defineProperty(huge, "size", { value: 31 * 1024 * 1024 });
+    selectFile(huge);
+
+    expect((document.getElementById("uploadError") as HTMLElement).textContent).toContain(
+      "zu groß"
+    );
   });
 
   it("should update character count for comment input", () => {
-    document.body.innerHTML = `
-      <div id="drop-zone">
-        <span id="drop-text">Drop here</span>
-      </div>
-      <input type="file" id="fileInput" />
-      <img id="preview" />
-      <input type="text" id="commentInput" />
-      <span id="charCount">0</span>
-    `;
-
     initUpload();
 
     const commentInput = document.getElementById("commentInput") as HTMLInputElement;
-    const charCount = document.getElementById("charCount") as HTMLElement;
-
     commentInput.value = "Test comment";
-    const inputEvent = new Event("input", { bubbles: true });
-    commentInput.dispatchEvent(inputEvent);
+    commentInput.dispatchEvent(new Event("input", { bubbles: true }));
 
-    expect(charCount.textContent).toBe("12");
+    expect((document.getElementById("charCount") as HTMLElement).textContent).toBe("12");
   });
 
-  it("should disable submit button on form submission", () => {
-    document.body.innerHTML = `
-      <div id="drop-zone">
-        <span id="drop-text">Drop here</span>
-      </div>
-      <input type="file" id="fileInput" />
-      <img id="preview" />
-      <form id="uploadForm">
-        <button type="submit" id="submitBtn">Hochladen</button>
-      </form>
-    `;
-
+  it("should send the form in the background and show the progress", () => {
     initUpload();
 
-    const form = document.getElementById("uploadForm") as HTMLFormElement;
+    const event = submitForm();
+    expect(event.defaultPrevented).toBe(true);
+
+    const xhr = FakeXHR.last;
+    expect(xhr.method).toBe("POST");
+    expect(xhr.url).toBe("/upload");
+    expect(xhr.headers["Accept"]).toBe("application/json");
+    expect(xhr.body).toBeInstanceOf(FormData);
+
     const submitBtn = document.getElementById("submitBtn") as HTMLButtonElement;
-
-    const submitEvent = new Event("submit", { bubbles: true, cancelable: true });
-    submitEvent.preventDefault(); // Prevent actual form submission
-    form.dispatchEvent(submitEvent);
-
+    const progress = document.getElementById("uploadProgress") as HTMLElement;
+    const bar = document.getElementById("uploadProgressBar") as HTMLElement;
     expect(submitBtn.disabled).toBe(true);
-    expect(submitBtn.innerText).toBe("optimiere...");
+    expect(progress.hidden).toBe(false);
+
+    xhr.progress(42, 100);
+    expect(bar.style.width).toBe("42%");
+    expect(submitBtn.innerText).toBe("Wird hochgeladen … 42 %");
+    expect(progress.getAttribute("aria-valuenow")).toBe("42");
+
+    xhr.progress(100, 100);
+    expect(submitBtn.innerText).toBe("Wird verarbeitet …");
   });
 
-  it("should prefill derive number from URL parameter", () => {
-    window.location.search = "?number=42&token=abc";
-
-    document.body.innerHTML = `
-      <div id="drop-zone">
-        <span id="drop-text">Drop here</span>
-      </div>
-      <input type="file" id="fileInput" />
-      <img id="preview" />
-      <select id="deriveInput">
-        <option value="">Select</option>
-        <option value="42">ID 42</option>
-      </select>
-    `;
-
+  it("should not send the form twice while an upload is running", () => {
     initUpload();
 
-    const deriveInput = document.getElementById("deriveInput") as HTMLSelectElement;
-    expect(deriveInput.value).toBe("42");
+    submitForm();
+    const first = FakeXHR.last;
+    submitForm();
+
+    expect(FakeXHR.last).toBe(first);
   });
 
-  it("should not prefill if option is disabled", () => {
-    window.location.search = "?number=42&token=abc";
-
-    document.body.innerHTML = `
-      <div id="drop-zone">
-        <span id="drop-text">Drop here</span>
-      </div>
-      <input type="file" id="fileInput" />
-      <img id="preview" />
-      <select id="deriveInput">
-        <option value="">Select</option>
-        <option value="42" disabled>ID 42 (already uploaded)</option>
-      </select>
-    `;
-
+  it("should go to the confirmation after a successful upload", () => {
     initUpload();
+    submitForm();
 
-    const deriveInput = document.getElementById("deriveInput") as HTMLSelectElement;
-    expect(deriveInput.value).toBe("");
+    FakeXHR.last.respond(200, { redirect: "/upload?uploaded=1" });
+
+    expect(window.location.href).toBe("/upload?uploaded=1");
   });
 
-  it("should handle post-upload success state", () => {
-    window.location.search = "?uploaded=1&token=abc";
-
-    document.body.innerHTML = `
-      <div class="container upload">
-        <div id="drop-zone">
-          <span id="drop-text" style="display: none;">Drop here</span>
-        </div>
-        <input type="file" id="fileInput" />
-        <img id="preview" style="display: block;" src="data:image/png;base64,test" />
-        <select id="deriveInput">
-          <option value="42">ID 42</option>
-        </select>
-        <button id="submitBtn" disabled>optimiere...</button>
-        <div class="session-uploads"></div>
-      </div>
-    `;
-
+  it("should show the server's reason inside the form when an upload fails", () => {
     initUpload();
+    submitForm();
 
-    const deriveInput = document.getElementById("deriveInput") as HTMLSelectElement;
-    const preview = document.getElementById("preview") as HTMLImageElement;
-    const dropText = document.getElementById("drop-text") as HTMLElement;
+    FakeXHR.last.respond(409, { error: "Für diese Aufgabe hast du bereits ein Bild hochgeladen." });
+
+    const error = document.getElementById("uploadError") as HTMLElement;
     const submitBtn = document.getElementById("submitBtn") as HTMLButtonElement;
-
-    expect(deriveInput.value).toBe("");
-    expect(preview.src).toContain("#"); // URL will be something like http://localhost:3000/upload#
-    expect(preview.style.display).toBe("none");
-    expect(dropText.style.display).toBe("block");
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toBe("Für diese Aufgabe hast du bereits ein Bild hochgeladen.");
     expect(submitBtn.disabled).toBe(false);
     expect(submitBtn.innerText).toBe("Hochladen");
+    expect((document.getElementById("uploadProgress") as HTMLElement).hidden).toBe(true);
+    expect(window.location.href).toBe("");
 
-    const uploadResult = document.getElementById("uploadResult");
-    expect(uploadResult).toBeTruthy();
-    expect(uploadResult?.innerText).toBe("Upload erfolgreich!");
-    expect(uploadResult?.style.color).toBe("#2e7d32");
+    // The player can try again right away
+    submitForm();
+    expect(error.hidden).toBe(true);
+    FakeXHR.last.respond(200, {});
+    expect(window.location.href).toBe("/upload?uploaded=1");
   });
 
-  it("should click file input when drop zone is clicked", () => {
-    document.body.innerHTML = `
-      <div id="drop-zone">
-        <span id="drop-text">Drop here</span>
-      </div>
-      <input type="file" id="fileInput" />
-      <img id="preview" />
-    `;
+  it("should explain a body the server refuses as too large", () => {
+    initUpload();
+    submitForm();
+
+    FakeXHR.last.respond(413, { message: "Request Entity Too Large" });
+
+    expect((document.getElementById("uploadError") as HTMLElement).textContent).toContain(
+      "zu groß"
+    );
+  });
+
+  it("should show a general message when the answer is not JSON", () => {
+    initUpload();
+    submitForm();
+
+    FakeXHR.last.respond(502, "<html>Bad Gateway</html>");
+
+    expect((document.getElementById("uploadError") as HTMLElement).textContent).toBe(
+      "Der Upload ist fehlgeschlagen. Bitte versuche es erneut."
+    );
+  });
+
+  it("should reload to the server's page when the session is gone", () => {
+    initUpload();
+    submitForm();
+
+    FakeXHR.last.respond(403, "<html>Zugang verweigert</html>");
+
+    expect(window.location.reload).toHaveBeenCalled();
+  });
+
+  it("should tell the player when the connection fails", () => {
+    initUpload();
+    submitForm();
+
+    FakeXHR.last.fail();
+
+    const error = document.getElementById("uploadError") as HTMLElement;
+    expect(error.textContent).toContain("Keine Verbindung");
+    expect((document.getElementById("submitBtn") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("should remove the confirmation parameter from the address", () => {
+    window.location.search = "?uploaded=1&number=5";
+    const replaceState = vi.spyOn(history, "replaceState").mockImplementation(() => {});
 
     initUpload();
 
-    const dropZone = document.getElementById("drop-zone") as HTMLElement;
-    const fileInput = document.getElementById("fileInput") as HTMLInputElement;
-
-    const clickSpy = vi.spyOn(fileInput, "click");
-
-    dropZone.click();
-
-    expect(clickSpy).toHaveBeenCalled();
+    expect(replaceState).toHaveBeenCalledWith(null, "", "/upload?number=5");
   });
 });
 
@@ -243,7 +326,7 @@ describe("deleteSessionUpload", () => {
     delete (window as any).location;
     window.location = {
       ...window.location,
-      search: "?token=test123",
+      search: "",
       reload: vi.fn(),
     } as any;
   });
@@ -266,10 +349,8 @@ describe("deleteSessionUpload", () => {
     expect(window.confirm).toHaveBeenCalledWith(
       "Upload wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden."
     );
-    expect(mockFetch).toHaveBeenCalledWith("/upload/contributions/1/delete?token=test123", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    });
+    // The session cookie authenticates the request, the token never appears in a URL
+    expect(mockFetch).toHaveBeenCalledWith("/upload/contributions/1/delete", { method: "POST" });
     expect(window.location.reload).toHaveBeenCalled();
   });
 
@@ -297,6 +378,22 @@ describe("deleteSessionUpload", () => {
     await deleteSessionUpload(1, btn);
 
     expect(window.alert).toHaveBeenCalledWith("Fehler: Not authorized");
+    expect(window.location.reload).not.toHaveBeenCalled();
+  });
+
+  it("should reload to the server's page when the session is gone", async () => {
+    // The token middleware answers a rejected session with an HTML page, not JSON
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.reject(new SyntaxError("Unexpected token '<'")),
+    });
+    global.fetch = mockFetch;
+
+    await deleteSessionUpload(1, document.createElement("button"));
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Unbekannter Fehler");
+    expect(window.location.reload).toHaveBeenCalled();
   });
 
   it("should handle network error", async () => {
@@ -319,8 +416,9 @@ describe("endSession", () => {
     delete (window as any).location;
     window.location = {
       ...window.location,
-      search: "?token=test123",
+      search: "",
       href: "",
+      reload: vi.fn(),
     } as any;
   });
 
@@ -340,12 +438,9 @@ describe("endSession", () => {
     expect(window.confirm).toHaveBeenCalledWith(
       "Session wirklich beenden? Das Werkzeug wird zurückgesetzt und kann an den nächsten Spieler weitergegeben werden."
     );
-    expect(mockFetch).toHaveBeenCalledWith("/upload/end-session?token=test123", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    });
+    expect(mockFetch).toHaveBeenCalledWith("/upload/end-session", { method: "POST" });
     expect(window.alert).toHaveBeenCalledWith("Session ended");
-    expect(window.location.href).toBe("/upload?token=test123");
+    expect(window.location.href).toBe("/");
   });
 
   it("should not end session when cancelled", async () => {
@@ -368,6 +463,21 @@ describe("endSession", () => {
     await endSession();
 
     expect(window.alert).toHaveBeenCalledWith("Fehler: Session not found");
+    expect(window.location.href).toBe("");
+  });
+
+  it("should not report success when the response is not JSON", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'D'")),
+    });
+    global.fetch = mockFetch;
+
+    await endSession();
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Unbekannter Fehler");
+    expect(window.location.href).toBe("");
   });
 
   it("should handle network error", async () => {

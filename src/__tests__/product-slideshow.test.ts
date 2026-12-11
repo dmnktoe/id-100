@@ -1,11 +1,7 @@
-/**
- * Tests for product-slideshow module
- */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { initProductSlideshow } from "../lib/product-slideshow";
 import Swiper from "swiper";
 
-// Mock Swiper
 vi.mock("swiper", () => {
   return {
     default: vi.fn(),
@@ -57,7 +53,6 @@ describe("initProductSlideshow", () => {
 
     initProductSlideshow();
 
-    // Should initialize Swiper
     expect(Swiper).toHaveBeenCalledWith(
       ".product-slideshow",
       expect.objectContaining({

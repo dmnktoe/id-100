@@ -1,26 +1,24 @@
 package app
 
 import (
-	"context"
-	"log"
 	"net/http"
+	"net/mail"
 	"strings"
 	"time"
 
 	"github.com/labstack/echo/v5"
 
+	"id-100/internal/logger"
 	"id-100/internal/repository"
 	"id-100/internal/seo"
 	"id-100/internal/templates"
 	"id-100/internal/utils"
 )
 
-// RequestBagHandler displays the bag request form
 func RequestBagHandler(c *echo.Context) error {
 	stats := utils.GetFooterStats()
 
-	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("request_bag")
 
@@ -42,7 +40,6 @@ func RequestBagHandler(c *echo.Context) error {
 	}))
 }
 
-// RequestBagPostHandler handles bag request submissions
 func RequestBagPostHandler(c *echo.Context) error {
 	type payload struct {
 		Email string `json:"email"`
@@ -56,14 +53,27 @@ func RequestBagPostHandler(c *echo.Context) error {
 		p.Email = c.FormValue("email")
 	}
 	email := strings.TrimSpace(p.Email)
-	if email == "" || !strings.Contains(email, "@") {
+	if !isValidEmail(email) {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Ungültige E-Mail"})
 	}
 
-	err := repository.InsertBagRequest(context.Background(), email)
+	err := repository.InsertBagRequest(c.Request().Context(), email)
 	if err != nil {
-		log.Printf("Failed to insert bag request: %v", err)
+		logger.Error(c.Request().Context(), "insert bag request", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Serverfehler"})
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// maxEmailLength is the longest address an SMTP path can carry (RFC 5321)
+const maxEmailLength = 254
+
+// isValidEmail reports whether s is a single plain address such as "name@example.org"
+func isValidEmail(s string) bool {
+	if s == "" || len(s) > maxEmailLength {
+		return false
+	}
+	addr, err := mail.ParseAddress(s)
+	// ParseAddress also accepts "Name <name@example.org>"; only the bare address is wanted
+	return err == nil && addr.Address == s && strings.Contains(addr.Address[strings.LastIndex(addr.Address, "@"):], ".")
 }

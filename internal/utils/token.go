@@ -6,7 +6,6 @@ import (
 	"fmt"
 )
 
-// GenerateSecureToken generates a cryptographically secure token
 func GenerateSecureToken(length int) (string, error) {
 	// Calculate bytes needed to get desired length after base64 encoding
 	// base64 encoding produces 4 chars for every 3 bytes

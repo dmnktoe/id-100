@@ -2,70 +2,76 @@ package app
 
 import (
 	"bytes"
-	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
-	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/chai2010/webp"
-	"github.com/getsentry/sentry-go"
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
 	"id-100/internal/imgutil"
+	"id-100/internal/logger"
 	"id-100/internal/middleware"
 	"id-100/internal/repository"
-	"id-100/internal/sentryhelper"
 	"id-100/internal/seo"
 	"id-100/internal/templates"
 	"id-100/internal/utils"
 )
 
-// UploadGetHandler displays the upload form
+const (
+	minPlayerNameLength = 2
+	maxPlayerNameLength = 100
+	maxPlayerCityLength = 100
+	maxCommentLength    = 100
+
+	uploadedURL = "/upload?uploaded=1"
+	// uploadFailedMessage is shown for failures the player cannot do anything about
+	uploadFailedMessage = "Der Upload ist fehlgeschlagen. Bitte versuche es erneut."
+
+	maxImageEdge = 2560
+)
+
 func UploadGetHandler(c *echo.Context) error {
+	ctx := c.Request().Context()
 	stats := utils.GetFooterStats()
 
-	// Get deriven list
-	list, err := repository.GetDerivenForUpload(context.Background())
+	list, err := repository.GetDerivenForUpload(ctx)
 	if err != nil {
+		logger.Error(ctx, "list deriven for upload", err)
 		return c.String(http.StatusInternalServerError, "Datenbankfehler")
 	}
 
-	// Fetch session uploads for this token/session
-	tokenID, _ := c.Get("token_id").(int)
-	sessionNumber, _ := c.Get("session_number").(int)
-	sessionContribs, err := repository.GetSessionUploads(context.Background(), tokenID, sessionNumber)
+	tokenID, _ := c.Get(middleware.ContextKeyTokenID).(int)
+	sessionNumber, _ := c.Get(middleware.ContextKeySessionNumber).(int)
+	sessionContribs, err := repository.GetSessionUploads(ctx, tokenID, sessionNumber)
 	if err != nil {
-		log.Printf("Failed to fetch session uploads: %v", err)
-		sentryhelper.CaptureError(c, err, sentry.LevelWarning)
+		logger.Warn(c.Request().Context(), "fetch session uploads", err, slog.Int("token_id", tokenID))
 		sessionContribs = []map[string]interface{}{}
 	}
 
-	// Normalize image URLs
 	for _, sc := range sessionContribs {
 		if imgUrl, ok := sc["image_url"].(string); ok {
 			sc["image_url"] = utils.EnsureFullImageURL(imgUrl)
 		}
 	}
 
-	token, _ := c.Get("token").(string)
-	currentPlayer, _ := c.Get("current_player").(string)
+	currentPlayer, _ := c.Get(middleware.ContextKeyCurrentPlayer).(string)
+	maxUploads, _ := c.Get(middleware.ContextKeyMaxUploads).(int)
+	totalUploads, _ := c.Get(middleware.ContextKeyTotalUploads).(int)
 
-	// Build a map[string]bool of derive numbers that were uploaded in THIS session/token
 	uploadedNumbers := make(map[string]bool)
 	totalPoints := 0
 	for _, sc := range sessionContribs {
 		if num, ok := sc["number"].(int); ok {
 			uploadedNumbers[strconv.Itoa(num)] = true
-			// Find the points for this derive number
 			for _, d := range list {
 				if d.Number == num {
 					totalPoints += d.Points
@@ -75,268 +81,225 @@ func UploadGetHandler(c *echo.Context) error {
 		}
 	}
 
-	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("upload")
 
 	return c.Render(http.StatusOK, "layout", templates.MergeTemplateData(map[string]interface{}{
-		"Title":           seoMeta.Title,
-		"SEO":             seoMeta,
-		"Deriven":         list,
-		"ContentTemplate": "upload.content",
-		"CurrentPath":     c.Request().URL.Path,
-		"CurrentYear":     time.Now().Year(),
-		"FooterStats":     stats,
-		"SessionContribs": sessionContribs,
-		"SelectedNumber":  c.QueryParam("number"),
-		"Token":           token,
-		"CurrentPlayer":   currentPlayer,
-		"UploadedNumbers": uploadedNumbers,
-		"TotalPoints":     totalPoints,
+		"Title":            seoMeta.Title,
+		"SEO":              seoMeta,
+		"Deriven":          list,
+		"ContentTemplate":  "upload.content",
+		"CurrentPath":      c.Request().URL.Path,
+		"CurrentYear":      time.Now().Year(),
+		"FooterStats":      stats,
+		"SessionContribs":  sessionContribs,
+		"SelectedNumber":   c.QueryParam("number"),
+		"CurrentPlayer":    currentPlayer,
+		"UploadedNumbers":  uploadedNumbers,
+		"TotalPoints":      totalPoints,
+		"LimitReached":     totalUploads >= maxUploads,
+		"MaxUploads":       maxUploads,
+		"RemainingUploads": maxUploads - totalUploads,
+		"JustUploaded":     c.QueryParam("uploaded") != "",
 	}))
 }
 
-// UploadPostHandler handles image upload
 func UploadPostHandler(c *echo.Context) error {
-	// Get token info from middleware context
-	tokenID, ok := c.Get("token_id").(int)
+	ctx := c.Request().Context()
+
+	tokenID, ok := c.Get(middleware.ContextKeyTokenID).(int)
 	if !ok {
-		return c.String(http.StatusForbidden, "Token nicht gefunden")
+		return uploadFailed(c, http.StatusForbidden, "Token nicht gefunden")
 	}
 
-	currentPlayer, _ := c.Get("current_player").(string)
-	sessionNumber, _ := c.Get("session_number").(int)
+	currentPlayer, _ := c.Get(middleware.ContextKeyCurrentPlayer).(string)
+	currentPlayerCity, _ := c.Get(middleware.ContextKeyCurrentPlayerCity).(string)
+	sessionNumber, _ := c.Get(middleware.ContextKeySessionNumber).(int)
 
-	deriveNumberStr := c.FormValue("derive_number")
-	deriveNumber, err := strconv.Atoi(deriveNumberStr)
+	deriveNumber, err := strconv.Atoi(c.FormValue("derive_number"))
 	if err != nil {
-		return c.String(http.StatusBadRequest, "Ungültige Aufgabennummer")
+		return uploadFailed(c, http.StatusBadRequest, "Bitte wähle eine Aufgabe aus.")
+	}
+
+	// Resolve the task before the image is processed and stored
+	deriveID, err := repository.GetDeriveIDByNumber(ctx, deriveNumber)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uploadFailed(c, http.StatusNotFound, "Diese Aufgabe gibt es nicht.")
+	}
+	if err != nil {
+		logger.Error(ctx, "look up derive for upload", err, slog.Int("derive_number", deriveNumber))
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
 	file, err := c.FormFile("image")
 	if err != nil {
-		return c.String(http.StatusBadRequest, "Kein Bild gefunden")
+		return uploadFailed(c, http.StatusBadRequest, "Bitte wähle ein Bild aus.")
 	}
 
 	src, err := file.Open()
 	if err != nil {
-		return c.String(http.StatusBadRequest, "Datei konnte nicht geöffnet werden")
+		return uploadFailed(c, http.StatusBadRequest, "Das Bild konnte nicht gelesen werden. Bitte versuche es erneut.")
 	}
 	defer src.Close()
 	// Decode and auto-orient based on EXIF so mobile uploads keep the correct rotation
 	img, err := imgutil.DecodeAutoOriented(src)
-	if err != nil {
-		return c.String(http.StatusBadRequest, "Ungültiges Bildformat oder Korrektur fehlgeschlagen")
+	if errors.Is(err, imgutil.ErrTooLarge) {
+		return uploadFailed(c, http.StatusRequestEntityTooLarge, "Das Bild ist zu groß. Bitte wähle ein kleineres Bild.")
 	}
+	if err != nil {
+		return uploadFailed(c, http.StatusBadRequest, "Dieses Bildformat wird nicht unterstützt. Bitte lade ein JPG oder PNG hoch.")
+	}
+	img = imgutil.FitWithin(img, maxImageEdge)
+
 	var buf bytes.Buffer
 	if err := webp.Encode(&buf, img, &webp.Options{Lossless: false, Quality: 75}); err != nil {
-		return c.String(http.StatusInternalServerError, "WebP-Kodierung fehlgeschlagen")
+		logger.Error(ctx, "encode image as WebP", err)
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
-	cfg, err := config.LoadDefaultConfig(c.Request().Context(),
-		config.WithRegion(os.Getenv("S3_REGION")),
-		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
-			os.Getenv("S3_ACCESS_KEY"),
-			os.Getenv("S3_SECRET_KEY"),
-			""),
-		),
-	)
+	fileName, err := newImageFileName(deriveNumber)
 	if err != nil {
-		log.Printf("Failed to load AWS config: %v", err)
-		sentryhelper.CaptureException(c, err)
-		return c.String(http.StatusInternalServerError, "Upload fehlgeschlagen")
-	}
-	s3Client := s3.NewFromConfig(cfg, func(o *s3.Options) {
-		if endpoint := os.Getenv("S3_ENDPOINT"); endpoint != "" {
-			o.BaseEndpoint = aws.String(endpoint)
-		}
-		o.UsePathStyle = true
-	})
-
-	fileName := fmt.Sprintf("derive_%s_%d.webp", deriveNumberStr, time.Now().Unix())
-
-	_, err = s3Client.PutObject(c.Request().Context(), &s3.PutObjectInput{
-		Bucket:      aws.String(os.Getenv("S3_BUCKET")),
-		Key:         aws.String(fileName),
-		Body:        bytes.NewReader(buf.Bytes()),
-		ContentType: aws.String("image/webp"),
-	})
-	if err != nil {
-		log.Printf("S3 upload error: %v", err)
-		sentryhelper.CaptureException(c, err)
-		return c.String(http.StatusInternalServerError, "Upload fehlgeschlagen")
+		logger.Error(ctx, "generate image file name", err)
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
-	// Store just the filename in DB
-	relativePath := fileName
+	if err := utils.UploadToS3(ctx, fileName, buf.Bytes(), "image/webp"); err != nil {
+		logger.Error(ctx, "store image", err, slog.String("image", fileName))
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
+	}
 
-	// generate tiny LQIP (data-uri) and store it
 	lqip, lqipErr := utils.GenerateLQIP(img, 24)
 	if lqipErr != nil {
-		log.Printf("LQIP generation failed: %v", lqipErr)
-		sentryhelper.CaptureError(c, lqipErr, sentry.LevelWarning)
+		logger.Warn(ctx, "generate image placeholder", lqipErr, slog.String("image", fileName))
 		lqip = ""
 	}
 
-	// Get derive internal ID
-	internalID, err := repository.GetDeriveIDByNumber(context.Background(), deriveNumberStr)
-	if err != nil {
-		return c.String(http.StatusNotFound, "Aufgabe nicht gefunden")
-	}
-
-	// Get optional user comment (max 100 chars)
 	userComment := c.FormValue("comment")
-	runes := []rune(userComment)
-	if len(runes) > 100 {
-		userComment = string(runes[:100])
+	if runes := []rune(userComment); len(runes) > maxCommentLength {
+		userComment = string(runes[:maxCommentLength])
 	}
 
-	// Insert contribution
-	currentPlayerCity, _ := c.Get("current_player_city").(string)
-	contributionID, err := repository.InsertContribution(context.Background(),
-		internalID, relativePath, lqip, currentPlayer, currentPlayerCity, userComment)
-
+	_, err = repository.CreateContribution(ctx, repository.NewContribution{
+		Session:      repository.UploadSession{TokenID: tokenID, SessionNumber: sessionNumber},
+		DeriveID:     deriveID,
+		DeriveNumber: deriveNumber,
+		ImageURL:     fileName,
+		ImageLqip:    lqip,
+		PlayerName:   currentPlayer,
+		PlayerCity:   currentPlayerCity,
+		Comment:      userComment,
+	})
 	if err != nil {
-		log.Printf("DB Error inserting contribution: %v", err)
-		sentryhelper.CaptureException(c, err)
-		return c.String(http.StatusInternalServerError, "DB Error")
-	}
-
-	// Log upload
-	err = repository.InsertUploadLog(context.Background(), tokenID, deriveNumber, currentPlayer, sessionNumber, contributionID)
-	if err != nil {
-		log.Printf("Failed to log upload: %v", err)
-		sentryhelper.CaptureError(c, err, sentry.LevelWarning)
-	}
-
-	// Increment total_uploads counter
-	err = repository.IncrementTokenUploadCount(context.Background(), tokenID)
-	if err != nil {
-		log.Printf("Failed to increment upload counter: %v", err)
-		sentryhelper.CaptureError(c, err, sentry.LevelWarning)
-	}
-
-	// Emit a structured informational log to Sentry
-	// This will be correlated with the current request's trace/context.
-	sentryhelper.Logger(c).Info().Emitf("upload success: contribution=%d derive=%d token=%d player=%s", contributionID, deriveNumber, tokenID, currentPlayer)
-
-	// Redirect back to the upload page
-	redirectURL := "/upload?uploaded=1"
-	originalToken := c.Request().URL.Query().Get("token")
-	if originalToken == "" && c.Request().Method == "POST" {
-		contentType := c.Request().Header.Get("Content-Type")
-		if strings.Contains(contentType, "application/x-www-form-urlencoded") {
-			const maxFormSize = int64(2 * 1024 * 1024)
-			c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, maxFormSize)
-			if formToken := c.FormValue("token"); formToken != "" {
-				originalToken = formToken
-			}
+		// Nothing references the stored image, remove it again
+		if s3Err := utils.DeleteFromS3(ctx, fileName); s3Err != nil {
+			logger.Warn(ctx, "remove unreferenced image", s3Err, slog.String("image", fileName))
 		}
+
+		switch {
+		case errors.Is(err, repository.ErrUploadLimitReached):
+			if wantsJSON(c) {
+				return uploadFailed(c, http.StatusForbidden, "Du hast das Upload-Limit erreicht.")
+			}
+			maxUploads, _ := c.Get(middleware.ContextKeyMaxUploads).(int)
+			return middleware.RenderLimitReached(c, maxUploads, maxUploads)
+		case errors.Is(err, repository.ErrAlreadyUploaded):
+			return uploadFailed(c, http.StatusConflict, "Für diese Aufgabe hast du bereits ein Bild hochgeladen.")
+		case errors.Is(err, repository.ErrSessionEnded):
+			return uploadFailed(c, http.StatusForbidden, "Die Session wurde beendet. Bitte scanne den QR-Code erneut.")
+		}
+		logger.Error(ctx, "insert contribution", err, slog.Int("token_id", tokenID), slog.Int("derive_number", deriveNumber))
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
-	if originalToken != "" {
-		redirectURL = fmt.Sprintf("%s&token=%s", redirectURL, url.QueryEscape(originalToken))
+
+	if wantsJSON(c) {
+		return c.JSON(http.StatusOK, map[string]string{"redirect": uploadedURL})
 	}
-	return c.Redirect(http.StatusSeeOther, redirectURL)
+	return c.Redirect(http.StatusSeeOther, uploadedURL)
 }
 
-// SetPlayerNameHandler handles the name entry form submission
+// wantsJSON reports whether the request comes from the upload page's script, which shows the
+// outcome inside the form. A plain form submission gets a redirect or a text message instead.
+func wantsJSON(c *echo.Context) bool {
+	return strings.Contains(c.Request().Header.Get("Accept"), "application/json")
+}
+
+func uploadFailed(c *echo.Context, status int, message string) error {
+	if wantsJSON(c) {
+		return c.JSON(status, map[string]string{"error": message})
+	}
+	return c.String(status, message)
+}
+
+// newImageFileName returns a unique object key for an uploaded image. The random part keeps
+// two uploads for the same task within one second from overwriting each other.
+func newImageFileName(deriveNumber int) (string, error) {
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("derive_%d_%d_%s.webp", deriveNumber, time.Now().Unix(), hex.EncodeToString(suffix)), nil
+}
+
 func SetPlayerNameHandler(c *echo.Context) error {
-	// Protect against large request bodies
-	const maxFormSize = int64(2 * 1024 * 1024)
-	if strings.Contains(c.Request().Header.Get("Content-Type"), "application/x-www-form-urlencoded") {
-		c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, maxFormSize)
+	// The bag is the one the token middleware authenticated, never one named in the form
+	tokenID, ok := c.Get(middleware.ContextKeyTokenID).(int)
+	if !ok {
+		return c.String(http.StatusForbidden, "Token nicht gefunden")
 	}
 
-	playerName := c.FormValue("player_name")
-	token := c.FormValue("token")
-
-	if playerName == "" || token == "" {
-		return c.String(http.StatusBadRequest, "Name und Token erforderlich")
-	}
-
-	// Consent checkbox (required)
-	consent := c.FormValue("agree_privacy")
-	if consent == "" {
-		bagName, _ := repository.GetBagNameByToken(context.Background(), token)
-
-		// Generate SEO metadata
-		baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
-		builder := seo.NewBuilder(baseURL)
-		seoMeta := builder.Custom(
-			"Willkommen bei Innenstadt ID - 100",
-			"Willkommen bei der urbanen Stadtrallye. Registriere dich und starte deine Entdeckungsreise.",
-			"",
-			baseURL+"/upload/set-name",
-			"website",
-		)
-
-		return c.Render(http.StatusBadRequest, "layout", templates.MergeTemplateData(map[string]interface{}{
-			"Title":           seoMeta.Title,
-			"SEO":             seoMeta,
-			"ContentTemplate": "enter_name.content",
-			"Token":           token,
-			"BagName":         bagName,
-			"FormError":       "Bitte bestätige die Datenschutzerklärung und dass du keine erkennbaren Personen ohne Einwilligung hochlädst.",
-		}))
-	}
-
+	playerName := strings.TrimSpace(c.FormValue("player_name"))
 	playerCity := strings.TrimSpace(c.FormValue("player_city"))
 
-	// Save name and city in session
-	session, _ := middleware.Store.Get(c.Request(), "id-100-session")
-	session.Values[middleware.SessionKeyPlayerName] = playerName
-	session.Values[middleware.SessionKeyPlayerCity] = playerCity
-	session.Save(c.Request(), c.Response())
-
-	// Update database
-	err := repository.UpdatePlayerNameAndCity(context.Background(), playerName, playerCity, token)
-	if err != nil {
-		log.Printf("Error setting player name: %v", err)
+	if n := utf8.RuneCountInString(playerName); n < minPlayerNameLength || n > maxPlayerNameLength {
+		return middleware.RenderNameForm(c, http.StatusBadRequest,
+			fmt.Sprintf("Bitte gib einen Namen mit %d bis %d Zeichen ein.", minPlayerNameLength, maxPlayerNameLength))
+	}
+	if utf8.RuneCountInString(playerCity) > maxPlayerCityLength {
+		return middleware.RenderNameForm(c, http.StatusBadRequest,
+			fmt.Sprintf("Der Ort darf höchstens %d Zeichen lang sein.", maxPlayerCityLength))
 	}
 
-	// Redirect to upload page
-	return c.Redirect(http.StatusSeeOther, "/upload?token="+url.QueryEscape(token))
+	if c.FormValue("agree_privacy") == "" {
+		return middleware.RenderNameForm(c, http.StatusBadRequest,
+			"Bitte bestätige die Datenschutzerklärung und dass du keine erkennbaren Personen ohne Einwilligung hochlädst.")
+	}
+
+	sessionNumber, _ := c.Get(middleware.ContextKeySessionNumber).(int)
+	session := repository.UploadSession{TokenID: tokenID, SessionNumber: sessionNumber}
+
+	// When nothing was registered the bag already has a player or the session is over; the
+	// upload page shows which of the two it is.
+	if _, err := repository.RegisterPlayer(c.Request().Context(), session, playerName, playerCity); err != nil {
+		logger.Error(c.Request().Context(), "set player name", err, slog.Int("token_id", tokenID))
+		return middleware.RenderNameForm(c, http.StatusInternalServerError,
+			"Dein Name konnte nicht gespeichert werden. Bitte versuche es erneut.")
+	}
+
+	return c.Redirect(http.StatusSeeOther, "/upload")
 }
 
-// EndSessionHandler allows a user to end their session and reset the bag for the next player
 func EndSessionHandler(c *echo.Context) error {
-	tokenID, ok := c.Get("token_id").(int)
+	tokenID, ok := c.Get(middleware.ContextKeyTokenID).(int)
 	if !ok {
 		return c.JSON(http.StatusBadRequest, map[string]string{
 			"error": "Invalid token",
 		})
 	}
+	sessionNumber, _ := c.Get(middleware.ContextKeySessionNumber).(int)
 
-	// Reset the token using the same function as admin
-	rows, err := repository.ResetToken(context.Background(), strconv.Itoa(tokenID))
+	// A session that was ended in the meantime (second device, admin reset) is over as well
+	_, err := repository.EndSession(c.Request().Context(),
+		repository.UploadSession{TokenID: tokenID, SessionNumber: sessionNumber})
 	if err != nil {
-		log.Printf("Database error in EndSessionHandler: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "end session", err, slog.Int("token_id", tokenID))
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": "Database error",
 		})
 	}
 
-	if rows == 0 {
-		return c.JSON(http.StatusNotFound, map[string]string{
-			"error": "Token not found",
-		})
-	}
-
-	// Clear session data
-	session, err := middleware.Store.Get(c.Request(), "id-100-session")
-	if err != nil {
-		log.Printf("Session error in EndSessionHandler: %v", err)
-		// Continue with token reset even if session clearing fails
-	} else {
-		delete(session.Values, middleware.SessionKeyPlayerName)
-		delete(session.Values, middleware.SessionKeyPlayerCity)
-		if err := session.Save(c.Request(), c.Response()); err != nil {
-			log.Printf("Failed to save session in EndSessionHandler: %v", err)
-			// Continue - session will be cleared on next request via middleware
-		}
-	}
+	// The next player gets in by scanning the QR code, this device is done with the bag
+	middleware.EndSession(c)
 
 	return c.JSON(http.StatusOK, map[string]string{
 		"status":  "success",

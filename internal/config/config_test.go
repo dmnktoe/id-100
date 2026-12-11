@@ -6,7 +6,6 @@ import (
 )
 
 func TestLoad(t *testing.T) {
-	// Save original env vars to restore later
 	origBaseURL := os.Getenv("BASE_URL")
 	origEnv := os.Getenv("ENVIRONMENT")
 	origSecret := os.Getenv("SESSION_SECRET")

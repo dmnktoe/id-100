@@ -1,77 +1,50 @@
 package app
 
 import (
-	"log"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
-	"github.com/getsentry/sentry-go"
 	"github.com/labstack/echo/v5"
 
+	"id-100/internal/logger"
+	"id-100/internal/middleware"
 	"id-100/internal/repository"
-	"id-100/internal/sentryhelper"
 	"id-100/internal/utils"
 )
 
-// UserDeleteContributionHandler allows users to delete their own contributions from the current session
 func UserDeleteContributionHandler(c *echo.Context) error {
-	contributionIDStr := c.Param("id")
-	contributionID, err := strconv.Atoi(contributionIDStr)
+	contributionID, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid contribution ID"})
 	}
 
-	// Get token info from middleware context
-	tokenID, ok := c.Get("token_id").(int)
+	tokenID, ok := c.Get(middleware.ContextKeyTokenID).(int)
 	if !ok {
 		return c.JSON(http.StatusForbidden, map[string]string{"error": "Token not found"})
 	}
-
-	sessionNumber, _ := c.Get("session_number").(int)
+	sessionNumber, _ := c.Get(middleware.ContextKeySessionNumber).(int)
 
 	ctx := c.Request().Context()
 
-	// Verify that this contribution belongs to the current user's session
-	imageURL, err := repository.GetContributionForDeletion(ctx, contributionID, tokenID, sessionNumber)
-	if err != nil {
-		log.Printf("Failed to fetch contribution or ownership mismatch: %v", err)
-		sentryhelper.CaptureException(c, err)
+	// Only a contribution of the current user's session is deleted
+	imageURL, err := repository.DeleteContribution(ctx, contributionID,
+		&repository.UploadSession{TokenID: tokenID, SessionNumber: sessionNumber})
+	switch {
+	case errors.Is(err, repository.ErrContributionNotFound):
+		return c.JSON(http.StatusNotFound, map[string]string{"error": "Contribution not found"})
+	case errors.Is(err, repository.ErrContributionNotOwned):
 		return c.JSON(http.StatusForbidden, map[string]string{"error": "You can only delete your own uploads from this session"})
-	}
-
-	// Delete from upload_logs first
-	err = repository.DeleteUploadLog(ctx, contributionID)
-	if err != nil {
-		log.Printf("Failed to delete from upload_logs: %v", err)
-		sentryhelper.CaptureException(c, err)
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to delete upload log"})
-	}
-
-	// Delete from contributions table
-	rowsAffected, err := repository.DeleteContribution(ctx, contributionID)
-	if err != nil {
-		log.Printf("Failed to delete contribution: %v", err)
-		sentryhelper.CaptureException(c, err)
+	case err != nil:
+		logger.Error(ctx, "delete contribution", err, slog.Int("contribution_id", contributionID))
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to delete contribution"})
 	}
 
-	if rowsAffected == 0 {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": "Contribution not found"})
-	}
-
-	// Decrement the total_uploads counter
-	err = repository.DecrementTokenUploadCount(ctx, tokenID)
-	if err != nil {
-		log.Printf("Failed to decrement upload counter: %v", err)
-		sentryhelper.CaptureError(c, err, sentry.LevelWarning)
-	}
-
-	// Delete from S3 storage
 	if imageURL != "" {
 		s3Err := utils.DeleteFromS3(ctx, imageURL)
 		if s3Err != nil {
-			log.Printf("Failed to delete from S3 (continuing anyway): %v", s3Err)
-			sentryhelper.CaptureError(c, s3Err, sentry.LevelWarning)
+			logger.Warn(ctx, "delete image of removed contribution", s3Err, slog.String("image", imageURL))
 		}
 	}
 

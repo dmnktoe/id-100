@@ -26,7 +26,7 @@ To add SEO metadata for a new page:
 3. Use the builder in your handler:
 
 ```go
-baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 builder := seo.NewBuilder(baseURL)
 meta := builder.ForPage("my_new_page")
 ```
@@ -45,7 +45,7 @@ meta := builder.ForPage("leitfaden")
 
 ```go
 builder := seo.NewBuilder(baseURL)
-meta := builder.ForID(42, "ID Title", "ID Description", "image.jpg")
+meta := builder.ForID(42, "ID Description", "https://example.com/image.jpg")
 // Returns metadata customized for ID #42
 ```
 
@@ -57,27 +57,30 @@ meta := builder.Default()
 // Returns default homepage metadata
 ```
 
-### Custom Metadata
+### Overview Pages
 
 ```go
 builder := seo.NewBuilder(baseURL)
-meta := builder.Custom("Title", "Description", "image.jpg", "https://url.com", "article")
+meta := builder.ForIndex(page)
+// Home page metadata; pages after the first get their own canonical URL
 ```
+
+## What the Layout Renders
+
+For every page with metadata the layout emits the description, a canonical link, Open Graph and
+Twitter tags and, when `StructuredData` is set, a schema.org JSON-LD block. Pages marked `NoIndex`
+in `config.go` and pages rendered without metadata (admin area, token error pages) get
+`noindex, nofollow` instead of a canonical link.
+
+`seo.BaseURL` prefers the configured `BASE_URL` over the host of the request, so canonical URLs
+cannot be redirected to a foreign domain through request headers.
 
 ## Sitemap
 
 The sitemap is automatically generated at `/sitemap.xml` and includes:
 
-- All static pages defined in the config
+- All static pages listed in `GetStaticPages()`
 - All dynamic ID pages from the database
 - Proper priority and change frequency for SEO
 
-The sitemap updates dynamically when the endpoint is accessed, so it always reflects the current state of the application.
-
-## Backward Compatibility
-
-The `internal/utils/seo.go` file provides backward-compatible wrapper functions, so existing handlers continue to work without changes:
-
-- `GetDefaultSEOMetadata(baseURL)` → uses `seo.NewBuilder(baseURL).Default()`
-- `GetPageSEOMetadata(name, baseURL)` → uses `seo.NewBuilder(baseURL).ForPage(name)`
-- `GetBaseURLFromRequest()` → uses `seo.GetBaseURLFromRequest()`
+The sitemap updates dynamically when the endpoint is accessed, so it always reflects the current state of the application. `/robots.txt` points crawlers to it.

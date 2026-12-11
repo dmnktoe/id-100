@@ -11,12 +11,10 @@ import (
 	"id-100/internal/utils"
 )
 
-// RulesHandler displays the rules page
 func RulesHandler(c *echo.Context) error {
 	stats := utils.GetFooterStats()
 
-	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("leitfaden")
 
@@ -30,12 +28,10 @@ func RulesHandler(c *echo.Context) error {
 	}))
 }
 
-// ImpressumHandler displays the impressum page
 func ImpressumHandler(c *echo.Context) error {
 	stats := utils.GetFooterStats()
 
-	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("impressum")
 
@@ -49,12 +45,10 @@ func ImpressumHandler(c *echo.Context) error {
 	}))
 }
 
-// DatenschutzHandler displays the privacy policy page
 func DatenschutzHandler(c *echo.Context) error {
 	stats := utils.GetFooterStats()
 
-	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("datenschutz")
 

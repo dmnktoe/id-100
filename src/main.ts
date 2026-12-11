@@ -1,10 +1,5 @@
-/**
- * Main entry point for ID-100 client-side application
- * Initializes all modules when the DOM is ready
- */
-
-import { initSentry } from "./lib/sentry";
-import { initCookieConsent } from "./lib/cookie-consent";
+import { initLogger } from "./lib/logger";
+import { initAnalytics } from "./lib/analytics";
 import { initBrandAnimation } from "./lib/brand-animation";
 import { initDrawer } from "./lib/drawer";
 import { initLazyImages } from "./lib/lazy-images";
@@ -14,38 +9,18 @@ import { initAdminDashboard } from "./lib/admin-dashboard";
 import { initUpload } from "./lib/upload";
 import { initProductSlideshow } from "./lib/product-slideshow";
 
-// Initialize all modules when DOM is ready
 (() => {
-  // Initialize monitoring first to catch early errors
-  initSentry();
+  // First, so errors in the modules below are reported
+  initLogger();
 
-  // Cookie consent & analytics
-  initCookieConsent();
-
-  // Brand animation logic
+  initAnalytics();
   initBrandAnimation();
-
-  // Drawer functionality
   initDrawer();
-
-  // Form handlers
   initFormHandlers();
-
-  // City autocomplete
   initCityAutocomplete();
-
-  // Form validation for name entry
   initFormValidation();
-
-  // Initialize lazy images on first paint
   initLazyImages();
-
-  // Product slideshow
   initProductSlideshow();
-
-  // Admin dashboard functionality
   initAdminDashboard();
-
-  // Upload page functionality
   initUpload();
 })();

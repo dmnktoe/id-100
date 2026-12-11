@@ -22,14 +22,10 @@ func EnsureFullImageURL(raw string) string {
 		return raw
 	}
 
-	// Get MinIO configuration
-	// Use S3_PUBLIC_URL for browser-accessible endpoint
 	s3PublicURL := strings.TrimRight(os.Getenv("S3_PUBLIC_URL"), "/")
 	if s3PublicURL == "" {
-		// Fall back to S3_ENDPOINT if S3_PUBLIC_URL not configured
 		s3PublicURL = strings.TrimRight(os.Getenv("S3_ENDPOINT"), "/")
 		if s3PublicURL == "" {
-			// Default to localhost for browser access
 			s3PublicURL = "http://localhost:9000"
 		}
 	}
@@ -39,7 +35,6 @@ func EnsureFullImageURL(raw string) string {
 		bucket = "id100-images"
 	}
 
-	// If it's just a filename or path, construct MinIO URL
 	// MinIO public URLs: http://localhost:9000/bucket-name/object-key
 	fileName := strings.TrimLeft(raw, "/")
 
@@ -51,7 +46,6 @@ func EnsureFullImageURL(raw string) string {
 	return fmt.Sprintf("%s/%s/%s", s3PublicURL, bucket, fileName)
 }
 
-// GetFooterStats wraps the database function and returns a FooterStats model
 func GetFooterStats() models.FooterStats {
 	stats := models.FooterStats{}
 	totalDeriven, totalContribs, activeUsers, totalCities, lastActivity := database.GetFooterStats()

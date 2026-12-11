@@ -1,0 +1,279 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run that is still going
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend-lint:
+    name: Frontend / Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Check formatting
+        run: npm run format:check
+
+  frontend-test:
+    name: Frontend / Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test with coverage
+        run: npm run test:coverage -- --coverage.reporter=text --coverage.reporter=json-summary
+
+      - name: Coverage summary
+        if: always() && hashFiles('coverage/coverage-summary.json') != ''
+        run: |
+          node -e '
+            const total = require("./coverage/coverage-summary.json").total;
+            console.log("### Frontend coverage\n");
+            console.log("| Lines | Statements | Functions | Branches |");
+            console.log("| --- | --- | --- | --- |");
+            console.log(`| ${total.lines.pct}% | ${total.statements.pct}% | ${total.functions.pct}% | ${total.branches.pct}% |`);
+          ' >> "$GITHUB_STEP_SUMMARY"
+
+  frontend-build:
+    name: Frontend / Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Check bundle size
+        run: npm run --silent check:bundle >> "$GITHUB_STEP_SUMMARY"
+
+  backend-lint:
+    name: Backend / Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          # The runner's preinstalled Go can be a patch release behind the Docker image
+          check-latest: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Check formatting
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: Check go.mod and go.sum are tidy
+        run: go mod tidy -diff
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
+  backend-test:
+    name: Backend / Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The tests for the bag token, the upload and the admin area need a real database
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: id100_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d id100_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://test:test@localhost:5432/id100_test?sslmode=disable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+
+      - name: Test with race detector and coverage
+        run: go test -race -coverprofile=coverage.out -coverpkg=./cmd/...,./internal/... ./...
+
+      - name: Coverage summary
+        if: always() && hashFiles('coverage.out') != ''
+        run: |
+          {
+            echo "### Backend coverage"
+            echo
+            echo '```'
+            go tool cover -func=coverage.out | tail -n 1
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  security:
+    name: Security / Dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27"
+          check-latest: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+
+      - name: Known vulnerabilities in Go code paths
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+      # Only what ships to the browser; build tooling does not run in production
+      - name: Known vulnerabilities in shipped npm packages
+        run: npm audit --omit=dev --audit-level=high
+
+  deployment-files:
+    name: Deployment / Scripts and Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Shellcheck
+        run: shellcheck scripts/*.sh
+
+      - name: Validate docker-compose.yml
+        run: docker compose -f docker-compose.yml config --quiet
+
+      - name: Validate docker-compose.dev.yml
+        run: docker compose -f docker-compose.dev.yml config --quiet
+
+  docker:
+    name: Docker / Build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: id100_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d id100_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build the production image
+        run: docker build --build-arg "APP_VERSION=ci-${GITHUB_SHA::7}" -t id-100:ci .
+
+      # Production mode, as deployed: migrations run on a fresh database at start
+      - name: Start the container
+        run: |
+          docker run -d --name id-100 --network host \
+            -e DATABASE_URL="postgres://test:test@localhost:5432/id100_test?sslmode=disable" \
+            -e ENVIRONMENT=production \
+            -e SESSION_SECRET="$(openssl rand -hex 32)" \
+            -e ADMIN_USERNAME=ci \
+            -e ADMIN_PASSWORD="$(openssl rand -hex 16)" \
+            -e BASE_URL=http://localhost:8080 \
+            id-100:ci
+
+      - name: Smoke test
+        run: sh scripts/smoke-test.sh http://localhost:8080
+
+      - name: Container log
+        if: always()
+        run: docker logs id-100
+
+  ci:
+    name: CI
+    if: always()
+    needs:
+      - frontend-lint
+      - frontend-test
+      - frontend-build
+      - backend-lint
+      - backend-test
+      - security
+      - deployment-files
+      - docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The one check branch protection has to require
+      - name: All jobs succeeded
+        run: |
+          results="${{ join(needs.*.result, ' ') }}"
+          echo "Job results: $results"
+          for result in $results; do
+            [ "$result" = "success" ] || exit 1
+          done

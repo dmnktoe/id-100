@@ -17,8 +17,15 @@
       <!-- SEO Meta Tags -->
       {{ if .SEO }}
         <meta name="description" content="{{ .SEO.Description }}" />
+        {{ if .SEO.NoIndex }}
+          <meta name="robots" content="noindex, nofollow" />
+        {{ else }}
+          <link rel="canonical" href="{{ .SEO.URL }}" />
+        {{ end }}
 
         <!-- Open Graph / Facebook -->
+        <meta property="og:site_name" content="Innenstadt ID-100" />
+        <meta property="og:locale" content="de_DE" />
         <meta property="og:type" content="{{ .SEO.Type }}" />
         <meta property="og:url" content="{{ .SEO.URL }}" />
         <meta property="og:title" content="{{ .SEO.Title }}" />
@@ -36,6 +43,12 @@
         {{ if .SEO.ImageURL }}
           <meta name="twitter:image" content="{{ .SEO.ImageURL }}" />
         {{ end }}
+        {{ with .SEO.StructuredData }}
+          <script type="application/ld+json">{{ . }}</script>
+        {{ end }}
+      {{ else }}
+        <!-- Pages without SEO data are the admin area and the token error pages -->
+        <meta name="robots" content="noindex, nofollow" />
       {{ end }}
 
 

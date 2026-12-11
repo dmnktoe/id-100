@@ -1,479 +1,302 @@
-/**
- * City autocomplete module using Meilisearch SDK with custom dropdown
- * Provides autocomplete functionality for city selection with styled dropdown
- * Includes Zod schema validation for form data
- */
-
 import { Meilisearch } from "meilisearch";
-import { z } from "zod";
+import { logger } from "./logger";
 
 interface CityHit {
-  id: string;
   name: string;
-  lat: number;
-  lon: number;
-  type: string;
-  population: number;
 }
-
-export interface ValidationResult {
-  success: boolean;
-  errors: string[];
-}
-
-// Zod schema for name form validation
-const nameFormSchema = z.object({
-  player_name: z
-    .string()
-    .min(2, "Name muss mindestens 2 Zeichen lang sein")
-    .max(100, "Name darf maximal 100 Zeichen lang sein"),
-  player_city: z
-    .string()
-    .min(2, "Ort muss mindestens 2 Zeichen lang sein")
-    .max(100, "Ort darf maximal 100 Zeichen lang sein"),
-  agree_privacy: z.literal(true, {
-    message: "Datenschutzerklärung muss akzeptiert werden",
-  }),
-});
 
 /**
- * Validate form data using Zod schema
+ * How the current text of the city field came about. Only a city from the list is accepted.
+ * - typing: the player is still writing, a suggestion has to be picked
+ * - selected: the text is one of the suggested cities
+ * - no-match: the search knows no such place
+ * - unavailable: the search cannot be reached
  */
-export function validateForm(data: unknown): ValidationResult {
-  const result = nameFormSchema.safeParse(data);
+type CityState = "typing" | "selected" | "no-match" | "unavailable";
 
-  if (result.success) {
-    return {
-      success: true,
-      errors: [],
-    };
-  }
+const MIN_NAME_LENGTH = 2;
+const MIN_CITY_LENGTH = 2;
+const SEARCH_DELAY_MS = 300;
 
-  return {
-    success: false,
-    errors: result.error.issues.map((err) => err.message),
-  };
-}
+const HINTS: Record<CityState, string> = {
+  typing: "Beginne zu tippen und wähle deinen Ort aus der Liste.",
+  selected: "Beginne zu tippen und wähle deinen Ort aus der Liste.",
+  "no-match":
+    "Kein passender Ort gefunden. Prüfe die Schreibweise oder nimm den nächstgrößeren Ort.",
+  unavailable: "Die Ortssuche ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.",
+};
 
-let debounceTimer: number | undefined;
-let validCities: Set<string> = new Set();
-let citySelected = false;
+const SUBMIT_ERRORS: Record<Exclude<CityState, "selected">, string> = {
+  typing: "Bitte wähle deinen Ort aus der Liste.",
+  "no-match": "Diesen Ort kennen wir nicht. Bitte wähle einen Ort aus der Liste.",
+  unavailable: "Die Ortssuche ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.",
+};
+
 let client: Meilisearch | null = null;
-let selectedIndex = -1;
-let currentResults: string[] = [];
+let debounceTimer: number | undefined;
+let cityState: CityState = "typing";
+let searchFailed = false;
+let suggestions: string[] = [];
+let highlighted = -1;
+// Counts the searches so that a slow answer to an older query cannot replace a newer one
+let searchSequence = 0;
 
 /**
  * Reset module state (useful for testing)
  */
 export function resetState(): void {
+  if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = undefined;
-  validCities = new Set();
-  citySelected = false;
-  selectedIndex = -1;
-  currentResults = [];
+  cityState = "typing";
+  searchFailed = false;
+  suggestions = [];
+  highlighted = -1;
+  searchSequence = 0;
 }
 
-/**
- * Initialize Meilisearch client
- */
-function initMeilisearchClient(): Meilisearch {
+function searchClient(): Meilisearch {
   if (!client) {
-    const meilisearchUrl = window.GEOCODING_API_URL || "http://localhost:8081";
-    const apiKey = window.MEILI_SEARCH_KEY || "";
     client = new Meilisearch({
-      host: meilisearchUrl,
-      apiKey: apiKey,
+      host: window.GEOCODING_API_URL || "http://localhost:8081",
+      apiKey: window.MEILI_SEARCH_KEY || "",
     });
   }
   return client;
 }
 
-/**
- * Create custom dropdown element
- */
-function createDropdown(): HTMLDivElement {
+function cityError(input: HTMLInputElement): string {
+  if (cityState === "selected") return "";
+  if (!input.value.trim()) return "Bitte gib deinen Ort ein.";
+  return SUBMIT_ERRORS[cityState];
+}
+
+function setCityState(input: HTMLInputElement, state: CityState): void {
+  cityState = state;
+  input.classList.toggle("city-selected", state === "selected");
+
+  const hint = document.getElementById("playerCityHint");
+  if (hint) hint.textContent = HINTS[state];
+  if (state === "selected") showFieldError("playerCityError", "");
+}
+
+export function initCityAutocomplete(): void {
+  const input = document.getElementById("playerCity") as HTMLInputElement | null;
+  if (!input) {
+    return;
+  }
+
   const dropdown = document.createElement("div");
   dropdown.id = "city-dropdown";
   dropdown.className = "city-dropdown";
   dropdown.style.display = "none";
-  return dropdown;
+  dropdown.setAttribute("role", "listbox");
+  input.insertAdjacentElement("afterend", dropdown);
+
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", dropdown.id);
+  input.setAttribute("aria-expanded", "false");
+
+  // Keep the focus in the field while a suggestion is tapped, otherwise the list would close
+  // on blur before the tap arrives
+  dropdown.addEventListener("mousedown", (e) => e.preventDefault());
+
+  input.addEventListener("input", () => {
+    const query = input.value.trim();
+
+    cancelPendingSearch();
+    if (suggestions.includes(query)) {
+      setCityState(input, "selected");
+      hideDropdown(input, dropdown);
+      return;
+    }
+    setCityState(input, searchFailed ? "unavailable" : "typing");
+
+    if (query.length < MIN_CITY_LENGTH) {
+      hideDropdown(input, dropdown);
+      return;
+    }
+    debounceTimer = window.setTimeout(() => searchCities(query, input, dropdown), SEARCH_DELAY_MS);
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (dropdown.style.display === "block") {
+      handleKeyboard(e, input, dropdown);
+    }
+  });
+
+  input.addEventListener("blur", () => hideDropdown(input, dropdown));
+
+  // A city that comes back with a rejected form is checked against the list again
+  const prefilled = input.value.trim();
+  if (prefilled.length >= MIN_CITY_LENGTH) {
+    searchCities(prefilled, input, dropdown).then(() => {
+      if (document.activeElement !== input) hideDropdown(input, dropdown);
+    });
+  }
 }
 
 /**
- * Position dropdown below input
+ * Drops the search that is scheduled or on its way. Its answer belongs to an older text and
+ * would otherwise undo a city that has been chosen in the meantime.
  */
-function positionDropdown(input: HTMLInputElement, dropdown: HTMLDivElement): void {
+function cancelPendingSearch(): void {
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = undefined;
+  searchSequence++;
+}
+
+async function searchCities(
+  query: string,
+  input: HTMLInputElement,
+  dropdown: HTMLDivElement
+): Promise<void> {
+  const sequence = ++searchSequence;
+  let names: string[];
+
+  try {
+    const result = await searchClient()
+      .index("cities")
+      .search<CityHit>(query, { limit: 10, attributesToRetrieve: ["name"] });
+    names = [...new Set(result.hits.map((hit) => hit.name).filter(Boolean))];
+  } catch (error) {
+    logger.warn("search cities", error);
+    if (sequence !== searchSequence) return;
+    searchFailed = true;
+    suggestions = [];
+    setCityState(input, "unavailable");
+    hideDropdown(input, dropdown);
+    return;
+  }
+
+  if (sequence !== searchSequence) return;
+  searchFailed = false;
+  suggestions = names;
+
+  if (names.length === 0) {
+    setCityState(input, "no-match");
+    hideDropdown(input, dropdown);
+    return;
+  }
+  setCityState(input, names.includes(input.value.trim()) ? "selected" : "typing");
+  showDropdown(input, dropdown);
+}
+
+function showDropdown(input: HTMLInputElement, dropdown: HTMLDivElement): void {
+  highlighted = -1;
+  dropdown.replaceChildren(
+    ...suggestions.map((city, index) => {
+      const item = document.createElement("div");
+      item.id = `city-option-${index}`;
+      item.className = "city-dropdown-item";
+      item.setAttribute("role", "option");
+      item.textContent = city;
+      item.addEventListener("click", () => selectCity(input, dropdown, city));
+      return item;
+    })
+  );
+
   const rect = input.getBoundingClientRect();
   dropdown.style.position = "absolute";
   dropdown.style.top = `${rect.bottom + window.scrollY}px`;
   dropdown.style.left = `${rect.left + window.scrollX}px`;
   dropdown.style.width = `${rect.width}px`;
-}
-
-/**
- * Show dropdown with results
- */
-function showDropdown(input: HTMLInputElement, dropdown: HTMLDivElement, cities: string[]): void {
-  if (cities.length === 0) {
-    dropdown.style.display = "none";
-    return;
-  }
-
-  currentResults = cities;
-  selectedIndex = -1;
-
-  dropdown.innerHTML = "";
-  cities.forEach((city, index) => {
-    const item = document.createElement("div");
-    item.className = "city-dropdown-item";
-    item.dataset.index = String(index);
-    item.textContent = city;
-    item.addEventListener("click", () => selectCity(input, dropdown, city));
-    dropdown.appendChild(item);
-  });
-
-  positionDropdown(input, dropdown);
   dropdown.style.display = "block";
+  input.setAttribute("aria-expanded", "true");
 }
 
-/**
- * Hide dropdown
- */
-function hideDropdown(dropdown: HTMLDivElement): void {
+function hideDropdown(input: HTMLInputElement, dropdown: HTMLDivElement): void {
   dropdown.style.display = "none";
-  selectedIndex = -1;
+  highlighted = -1;
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
 }
 
-/**
- * Select a city from dropdown
- */
-function selectCity(input: HTMLInputElement, dropdown: HTMLDivElement, cityName: string): void {
-  input.value = cityName;
-  citySelected = true;
-  input.classList.add("city-selected");
-  hideDropdown(dropdown);
-
-  const submitBtn = document.querySelector(".submit-btn") as HTMLButtonElement;
-  updateSubmitButton(submitBtn);
+function selectCity(input: HTMLInputElement, dropdown: HTMLDivElement, city: string): void {
+  cancelPendingSearch();
+  input.value = city;
+  setCityState(input, "selected");
+  hideDropdown(input, dropdown);
 }
 
-/**
- * Handle keyboard navigation
- */
 function handleKeyboard(e: KeyboardEvent, input: HTMLInputElement, dropdown: HTMLDivElement): void {
-  const items = dropdown.querySelectorAll(".city-dropdown-item");
-
-  if (e.key === "ArrowDown") {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    selectedIndex = Math.min(selectedIndex + 1, items.length - 1);
-    updateHighlight(items);
-  } else if (e.key === "ArrowUp") {
-    e.preventDefault();
-    selectedIndex = Math.max(selectedIndex - 1, -1);
-    updateHighlight(items);
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    highlighted = Math.max(-1, Math.min(highlighted + step, suggestions.length - 1));
+    updateHighlight(input, dropdown);
   } else if (e.key === "Enter") {
+    // Enter picks from the open list instead of sending a form whose city is not chosen yet
     e.preventDefault();
-    if (selectedIndex >= 0 && selectedIndex < currentResults.length) {
-      selectCity(input, dropdown, currentResults[selectedIndex]);
-    }
+    const city = suggestions[Math.max(highlighted, 0)];
+    if (city) selectCity(input, dropdown, city);
   } else if (e.key === "Escape") {
-    hideDropdown(dropdown);
+    hideDropdown(input, dropdown);
   }
 }
 
-/**
- * Update highlighted item in dropdown
- */
-function updateHighlight(items: NodeListOf<Element>): void {
-  items.forEach((item, index) => {
-    if (index === selectedIndex) {
-      item.classList.add("highlighted");
-      item.scrollIntoView({ block: "nearest" });
-    } else {
-      item.classList.remove("highlighted");
+function updateHighlight(input: HTMLInputElement, dropdown: HTMLDivElement): void {
+  Array.from(dropdown.children).forEach((item, index) => {
+    const active = index === highlighted;
+    item.classList.toggle("highlighted", active);
+    item.setAttribute("aria-selected", String(active));
+    if (active) {
+      input.setAttribute("aria-activedescendant", item.id);
+      item.scrollIntoView?.({ block: "nearest" });
     }
   });
+  if (highlighted < 0) input.removeAttribute("aria-activedescendant");
 }
 
-/**
- * Initialize city autocomplete functionality
- */
-export function initCityAutocomplete(): void {
-  const cityInput = document.getElementById("playerCity") as HTMLInputElement;
-  const submitBtn = document.querySelector(".submit-btn") as HTMLButtonElement;
-
-  if (!cityInput) {
-    return;
-  }
-
-  // Set initial button state to disabled
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.classList.add("disabled");
-  }
-
-  // Initialize Meilisearch client
-  const meiliClient = initMeilisearchClient();
-
-  // Create custom dropdown and insert after the input
-  const dropdown = createDropdown();
-  if (cityInput.parentNode) {
-    // Insert dropdown right after the input element
-    cityInput.parentNode.insertBefore(dropdown, cityInput.nextSibling);
-  }
-
-  let lastQuery = "";
-
-  // Listen to input changes
-  cityInput.addEventListener("input", () => {
-    const query = cityInput.value.trim();
-
-    // Mark as not selected when user types
-    citySelected = false;
-    cityInput.classList.remove("city-selected");
-    updateSubmitButton(submitBtn);
-    updateStatusIndicators();
-
-    // Check if the current value matches a valid city
-    if (validCities.has(query)) {
-      citySelected = true;
-      cityInput.classList.add("city-selected");
-      updateSubmitButton(submitBtn);
-      updateStatusIndicators();
-      hideDropdown(dropdown);
-      return;
-    }
-
-    // Don't search if query is too short or same as last query
-    if (query.length < 2) {
-      hideDropdown(dropdown);
-      return;
-    }
-
-    if (query === lastQuery) {
-      return;
-    }
-
-    lastQuery = query;
-
-    // Clear existing timer
-    if (debounceTimer) {
-      clearTimeout(debounceTimer);
-    }
-
-    // Debounce the API call
-    debounceTimer = window.setTimeout(() => {
-      searchCities(query, cityInput, dropdown, meiliClient);
-    }, 300);
-  });
-
-  // Handle keyboard navigation
-  cityInput.addEventListener("keydown", (e) => {
-    if (dropdown.style.display === "block") {
-      handleKeyboard(e, cityInput, dropdown);
-    }
-  });
-
-  // Hide dropdown when clicking outside
-  document.addEventListener("click", (e) => {
-    if (!cityInput.contains(e.target as Node) && !dropdown.contains(e.target as Node)) {
-      hideDropdown(dropdown);
-    }
-  });
-
-  // Listen for selection
-  cityInput.addEventListener("change", () => {
-    const value = cityInput.value.trim();
-    if (validCities.has(value)) {
-      citySelected = true;
-      cityInput.classList.add("city-selected");
-      updateSubmitButton(submitBtn);
-      updateStatusIndicators();
-    }
-  });
-
-  // Also check on blur
-  cityInput.addEventListener("blur", () => {
-    // Delay to allow click on dropdown item
-    setTimeout(() => {
-      const value = cityInput.value.trim();
-      if (validCities.has(value)) {
-        citySelected = true;
-        cityInput.classList.add("city-selected");
-        updateSubmitButton(submitBtn);
-        updateStatusIndicators();
-      } else {
-        hideDropdown(dropdown);
-      }
-    }, 200);
-  });
+function showFieldError(id: string, message: string): void {
+  const box = document.getElementById(id);
+  if (!box) return;
+  box.textContent = message;
+  box.hidden = message === "";
 }
 
-/**
- * Search cities using Meilisearch SDK
- */
-async function searchCities(
-  query: string,
-  input: HTMLInputElement,
-  dropdown: HTMLDivElement,
-  meiliClient: Meilisearch
-): Promise<void> {
-  try {
-    // Search using Meilisearch SDK
-    const searchResults = await meiliClient.index("cities").search<CityHit>(query, {
-      limit: 10,
-      attributesToRetrieve: ["name"],
-    });
-
-    // Clear valid cities
-    validCities.clear();
-
-    // Extract unique city names
-    const uniqueCities = new Set<string>();
-    const cityNames: string[] = [];
-
-    searchResults.hits.forEach((hit) => {
-      const cityName = hit.name;
-      if (cityName && !uniqueCities.has(cityName)) {
-        uniqueCities.add(cityName);
-        validCities.add(cityName);
-        cityNames.push(cityName);
-      }
-    });
-
-    // Show dropdown with results
-    showDropdown(input, dropdown, cityNames);
-  } catch (error) {
-    console.error("[CityAutocomplete] Error fetching cities:", error);
-    hideDropdown(dropdown);
-  }
-}
-
-/**
- * Initialize form validation for name entry page
- */
+/** The button stays enabled: on submit every missing entry is named next to its field. */
 export function initFormValidation(): void {
-  const nameInput = document.getElementById("playerName") as HTMLInputElement;
-  const privacyCheckbox = document.getElementById("privacyCheckbox") as HTMLInputElement;
-  const submitBtn = document.querySelector(".submit-btn") as HTMLButtonElement;
-  const form = document.getElementById("nameForm") as HTMLFormElement;
-
-  if (!nameInput || !privacyCheckbox || !submitBtn) {
+  const form = document.getElementById("nameForm") as HTMLFormElement | null;
+  const nameInput = document.getElementById("playerName") as HTMLInputElement | null;
+  const privacyCheckbox = document.getElementById("privacyCheckbox") as HTMLInputElement | null;
+  if (!form || !nameInput || !privacyCheckbox) {
     return;
   }
+  const cityInput = document.getElementById("playerCity") as HTMLInputElement | null;
 
-  const updateButton = () => {
-    const nameValid = nameInput.value.trim().length >= 2;
-    const privacyAccepted = privacyCheckbox.checked;
-    const cityValid = citySelected;
+  const nameIsValid = () => nameInput.value.trim().length >= MIN_NAME_LENGTH;
 
-    const allValid = nameValid && privacyAccepted && cityValid;
-    submitBtn.disabled = !allValid;
+  nameInput.addEventListener("input", () => {
+    if (nameIsValid()) showFieldError("playerNameError", "");
+  });
+  privacyCheckbox.addEventListener("change", () => {
+    if (privacyCheckbox.checked) showFieldError("privacyError", "");
+  });
 
-    // Update button appearance
-    if (allValid) {
-      submitBtn.classList.remove("disabled");
-    } else {
-      submitBtn.classList.add("disabled");
+  form.addEventListener("submit", (e) => {
+    const problems: [HTMLInputElement, string, string][] = [];
+
+    if (!nameIsValid()) {
+      problems.push([
+        nameInput,
+        "playerNameError",
+        `Bitte gib deinen Namen ein (mindestens ${MIN_NAME_LENGTH} Zeichen).`,
+      ]);
+    }
+    const cityProblem = cityInput ? cityError(cityInput) : "";
+    if (cityInput && cityProblem) {
+      problems.push([cityInput, "playerCityError", cityProblem]);
+    }
+    if (!privacyCheckbox.checked) {
+      problems.push([privacyCheckbox, "privacyError", "Bitte bestätige die Datenschutzerklärung."]);
     }
 
-    updateStatusIndicators();
-  };
-
-  nameInput.addEventListener("input", updateButton);
-  privacyCheckbox.addEventListener("change", updateButton);
-
-  // Set initial disabled state
-  submitBtn.disabled = true;
-  submitBtn.classList.add("disabled");
-
-  // Prevent form submission if not valid
-  if (form) {
-    form.addEventListener("submit", (e) => {
-      const nameValid = nameInput.value.trim().length >= 2;
-      const privacyAccepted = privacyCheckbox.checked;
-      const cityValid = citySelected;
-      const allValid = nameValid && privacyAccepted && cityValid;
-
-      if (allValid) {
-        return true;
-      }
-
-      e.preventDefault();
-      alert("Bitte fülle alle Felder korrekt aus und wähle einen Ort aus der Liste!");
-      return false;
-    });
-  }
-
-  // Initialize status indicators
-  updateStatusIndicators();
-}
-
-/**
- * Update submit button state
- */
-function updateSubmitButton(submitBtn: HTMLButtonElement | null): void {
-  if (!submitBtn) return;
-
-  const nameInput = document.getElementById("playerName") as HTMLInputElement;
-  const privacyCheckbox = document.getElementById("privacyCheckbox") as HTMLInputElement;
-
-  if (!nameInput || !privacyCheckbox) return;
-
-  const nameValid = nameInput.value.trim().length >= 2;
-  const privacyAccepted = privacyCheckbox.checked;
-
-  const allValid = nameValid && privacyAccepted && citySelected;
-  submitBtn.disabled = !allValid;
-
-  // Update button appearance
-  if (allValid) {
-    submitBtn.classList.remove("disabled");
-  } else {
-    submitBtn.classList.add("disabled");
-  }
-}
-
-/**
- * Update status indicators in the form
- */
-function updateStatusIndicators(): void {
-  const nameInput = document.getElementById("playerName") as HTMLInputElement;
-  const privacyCheckbox = document.getElementById("privacyCheckbox") as HTMLInputElement;
-  const submitBtn = document.querySelector(".submit-btn") as HTMLButtonElement;
-
-  const statusName = document.getElementById("statusName");
-  const statusCity = document.getElementById("statusCity");
-  const statusPrivacy = document.getElementById("statusPrivacy");
-  const statusButton = document.getElementById("statusButton");
-
-  if (!nameInput || !privacyCheckbox || !submitBtn) return;
-
-  const nameValid = nameInput.value.trim().length >= 2;
-  const privacyAccepted = privacyCheckbox.checked;
-
-  // Update name status
-  if (statusName) {
-    statusName.textContent = nameValid ? "✅ Name: Gültig" : "❌ Name: Nicht ausgefüllt";
-    statusName.style.color = nameValid ? "green" : "red";
-  }
-
-  if (statusCity) {
-    statusCity.textContent = citySelected ? "✅ Ort: Ausgewählt" : "❌ Ort: Nicht ausgewählt";
-    statusCity.style.color = citySelected ? "green" : "red";
-  }
-
-  if (statusPrivacy) {
-    statusPrivacy.textContent = privacyAccepted
-      ? "✅ Datenschutz: Akzeptiert"
-      : "❌ Datenschutz: Nicht akzeptiert";
-    statusPrivacy.style.color = privacyAccepted ? "green" : "red";
-  }
-
-  if (statusButton) {
-    statusButton.textContent = !submitBtn.disabled
-      ? "✅ Submit-Button: Aktiviert"
-      : "❌ Submit-Button: Deaktiviert";
-    statusButton.style.color = !submitBtn.disabled ? "green" : "red";
-  }
+    if (problems.length === 0) {
+      return;
+    }
+    e.preventDefault();
+    problems.forEach(([, errorId, message]) => showFieldError(errorId, message));
+    problems[0][0].focus();
+  });
 }

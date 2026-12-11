@@ -3,13 +3,10 @@ FROM node:26-alpine AS frontend-builder
 
 WORKDIR /app
 
-# Copy package files
 COPY package*.json ./
 
-# Install dependencies
-RUN npm install
+RUN npm ci
 
-# Copy TypeScript source files
 COPY tsconfig.json ./
 COPY vitest.config.ts ./
 COPY postcss.config.js ./
@@ -18,7 +15,6 @@ COPY scripts ./scripts
 COPY web/static/style.css ./web/static/style.css
 COPY web/static/admin.styles.css ./web/static/admin.styles.css
 
-# Build frontend
 RUN npm run build
 
 # Build stage for Go backend
@@ -29,16 +25,12 @@ FROM golang:1.27-alpine AS backend-builder
 ARG APP_VERSION=dev
 WORKDIR /app
 
-# Install build dependencies
 RUN apk add --no-cache git build-base libwebp-dev
 
-# Copy go mod files
 COPY go.mod go.sum ./
 
-# Download dependencies
 RUN go mod download
 
-# Copy source code
 COPY cmd ./cmd
 COPY internal ./internal
 
@@ -54,23 +46,17 @@ WORKDIR /app
 # Install runtime dependencies (wget für healthcheck im compose)
 RUN apk add --no-cache ca-certificates libwebp wget
 
-# Copy the binary from builder
 COPY --from=backend-builder /app/bin/id-100 /app/id-100
 
-# Copy web templates and static files
 COPY web /app/web
 
-# Copy built frontend from frontend-builder
 COPY --from=frontend-builder /app/web/static/dist /app/web/static/dist
 COPY --from=frontend-builder /app/web/static/manifest.json /app/web/static/manifest.json
 
-# Copy startup script
 COPY scripts/startup.sh /app/scripts/startup.sh
 RUN chmod +x /app/scripts/startup.sh
 
-# Expose port
 EXPOSE 8080
 
-# Use startup script as entrypoint
 ENTRYPOINT ["/app/scripts/startup.sh"]
 CMD ["/app/id-100"]

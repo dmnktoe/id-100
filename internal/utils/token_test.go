@@ -23,7 +23,6 @@ func TestGenerateSecureToken(t *testing.T) {
 				t.Fatalf("GenerateSecureToken(%d) returned error: %v", tt.length, err)
 			}
 
-			// Check length
 			if len(token) != tt.length {
 				t.Errorf("GenerateSecureToken(%d) length = %d, want %d", tt.length, len(token), tt.length)
 			}
@@ -59,7 +58,6 @@ func TestGenerateSecureTokenUniqueness(t *testing.T) {
 }
 
 func TestGenerateSecureTokenEdgeCases(t *testing.T) {
-	// Test with length 1
 	token, err := GenerateSecureToken(1)
 	if err != nil {
 		t.Fatalf("GenerateSecureToken(1) failed: %v", err)

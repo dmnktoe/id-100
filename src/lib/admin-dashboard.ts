@@ -1,15 +1,28 @@
-/**
- * Admin dashboard functionality
- * Handles token management, bag requests, and contribution management
- */
+import { logger } from "./logger";
+import { getErrorMessage, readJson } from "./utils";
 
-import { getErrorMessage } from "./utils";
+interface AdminResult {
+  message: string;
+  status: string;
+  error: string;
+  max_uploads: number;
+}
+
+interface CreatedToken {
+  error: string;
+  token_id: number;
+  qr_url: string;
+  upload_url: string;
+}
 
 /**
- * Initialize admin dashboard functionality
+ * Show why an admin request failed. The token endpoints answer errors as JSON or plain text.
  */
+function reportFailure(response: Response, data: { error?: string }): void {
+  alert("Fehler: " + (data.error || `Anfrage fehlgeschlagen (${response.status})`));
+}
+
 export function initAdminDashboard(): void {
-  // Create new token/bag form submission
   const createTokenForm = document.getElementById("createTokenForm") as HTMLFormElement | null;
   if (createTokenForm) {
     createTokenForm.onsubmit = async function (e: Event) {
@@ -33,7 +46,7 @@ export function initAdminDashboard(): void {
           body: JSON.stringify({ bag_name: bagName, max_uploads: maxUploads }),
         });
 
-        const data = await response.json();
+        const data = await readJson<CreatedToken>(response);
 
         if (response.ok) {
           const resultDiv = document.getElementById("createResult") as HTMLElement;
@@ -53,39 +66,37 @@ export function initAdminDashboard(): void {
           if (copyBtn) {
             copyBtn.onclick = async function () {
               try {
-                await navigator.clipboard.writeText(data.upload_url);
+                await navigator.clipboard.writeText(data.upload_url ?? "");
                 alert("URL kopiert");
               } catch (err) {
-                prompt("URL kopieren:", data.upload_url);
+                prompt("URL kopieren:", data.upload_url ?? "");
               }
             };
           }
 
-          // Reload nach 3 Sekunden
           setTimeout(() => location.reload(), 3000);
         } else {
-          alert("Fehler: " + (data.error || "Unbekannter Fehler"));
+          reportFailure(response, data);
         }
       } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : "Unbekannter Fehler";
-        alert("Fehler: " + errorMessage);
+        alert("Fehler: " + getErrorMessage(err));
       }
     };
   }
 
-  // Initialize AJAX filter for bag requests
   initBagRequestFilter();
 }
 
-/**
- * Reset a token
- */
 export async function resetToken(id: number, name: string): Promise<void> {
   if (!confirm(`${name} wirklich zurücksetzen? Der Upload-Counter wird auf 0 gesetzt.`)) return;
 
   try {
     const response = await fetch(`/admin/tokens/${id}/reset`, { method: "POST" });
-    const data = await response.json();
+    const data = await readJson<AdminResult>(response);
+    if (!response.ok) {
+      reportFailure(response, data);
+      return;
+    }
     alert(data.message || "Token wurde zurückgesetzt");
     location.reload();
   } catch (err) {
@@ -93,15 +104,16 @@ export async function resetToken(id: number, name: string): Promise<void> {
   }
 }
 
-/**
- * Deactivate a token
- */
 export async function deactivateToken(id: number, name: string): Promise<void> {
   if (!confirm(`${name} wirklich deaktivieren?`)) return;
 
   try {
     const response = await fetch(`/admin/tokens/${id}/deactivate`, { method: "POST" });
-    const data = await response.json();
+    const data = await readJson<AdminResult>(response);
+    if (!response.ok) {
+      reportFailure(response, data);
+      return;
+    }
     alert(data.status || "Token wurde deaktiviert");
     location.reload();
   } catch (err) {
@@ -109,9 +121,6 @@ export async function deactivateToken(id: number, name: string): Promise<void> {
   }
 }
 
-/**
- * Update token quota
- */
 export async function updateQuota(id: number): Promise<void> {
   const input = document.getElementById(`quota-${id}`) as HTMLInputElement;
   const newQuota = parseInt(input.value, 10);
@@ -128,25 +137,23 @@ export async function updateQuota(id: number): Promise<void> {
       body: JSON.stringify({ max_uploads: newQuota }),
     });
 
-    const data = await response.json();
-    alert(`✅ Kontingent auf ${data.max_uploads} aktualisiert`);
+    const data = await readJson<AdminResult>(response);
+    if (!response.ok) {
+      reportFailure(response, data);
+      return;
+    }
+    alert(`✅ Kontingent auf ${data.max_uploads ?? newQuota} aktualisiert`);
     location.reload();
   } catch (err) {
     alert("Fehler: " + getErrorMessage(err));
   }
 }
 
-/**
- * Download QR code
- */
 export function downloadQR(id: number, _name: string, format: "svg" | "png"): void {
   const url = `/admin/tokens/${id}/qr?format=${format}`;
   window.open(url, "_blank");
 }
 
-/**
- * Copy upload URL to clipboard
- */
 export async function copyUploadURL(token: string, _name: string): Promise<void> {
   const encodedToken = encodeURIComponent(token);
   const url = `${location.origin}/upload?token=${encodedToken}`;
@@ -159,14 +166,11 @@ export async function copyUploadURL(token: string, _name: string): Promise<void>
   }
 }
 
-/**
- * Mark bag request as done
- */
 export async function markBagRequestDone(id: number, btn: HTMLElement): Promise<void> {
   if (!confirm("Als erledigt markieren?")) return;
   try {
     const res = await fetch(`/admin/werkzeug-anfragen/${id}/complete`, { method: "POST" });
-    const data = await res.json();
+    const data = await readJson<AdminResult>(res);
     if (res.ok) {
       const li = btn.closest("li");
       const span = document.createElement("span");
@@ -178,7 +182,7 @@ export async function markBagRequestDone(id: number, btn: HTMLElement): Promise<
         li.style.opacity = "0.8";
       }
     } else {
-      alert("Fehler: " + (data.error || "Unbekannter Fehler"));
+      reportFailure(res, data);
     }
   } catch (err) {
     alert("Fehler: " + getErrorMessage(err));
@@ -193,7 +197,6 @@ function initBagRequestFilter(): void {
     const target = e.target as HTMLElement;
     const link = target.closest("a.filter-btn") as HTMLAnchorElement | null;
     if (!link) return;
-    // only handle links inside the admin section
     if (!link.closest(".admin-section")) return;
     e.preventDefault();
 
@@ -220,7 +223,6 @@ function initBagRequestFilter(): void {
         if (container) {
           container.innerHTML = newContainer.innerHTML;
         }
-        // update active states on buttons
         document
           .querySelectorAll(".admin-section a.filter-btn")
           .forEach((a) => a.classList.remove("active"));
@@ -229,15 +231,12 @@ function initBagRequestFilter(): void {
         history.pushState(null, "", href);
       })
       .catch((err) => {
-        console.error(err);
+        logger.warn("load admin section in place", err, { href });
         window.location.href = href;
       });
   });
 }
 
-/**
- * Delete contribution (admin)
- */
 export async function deleteContribution(id: number, _btn: HTMLElement): Promise<void> {
   if (
     !confirm(
@@ -248,10 +247,9 @@ export async function deleteContribution(id: number, _btn: HTMLElement): Promise
 
   try {
     const response = await fetch(`/admin/contributions/${id}/delete`, { method: "POST" });
-    const data = await response.json();
+    const data = await readJson<AdminResult>(response);
 
     if (response.ok) {
-      // Remove the card from the DOM
       const card = document.getElementById(`contrib-${id}`);
       if (card) {
         card.style.opacity = "0";
@@ -260,7 +258,7 @@ export async function deleteContribution(id: number, _btn: HTMLElement): Promise
       }
       alert("Contribution erfolgreich gelöscht");
     } else {
-      alert("Fehler: " + (data.error || "Unbekannter Fehler"));
+      reportFailure(response, data);
     }
   } catch (err) {
     alert("Fehler: " + getErrorMessage(err));
