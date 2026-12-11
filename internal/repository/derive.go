@@ -237,9 +237,14 @@ func GetDeriveIDByNumber(ctx context.Context, deriveNumber int) (int, error) {
 	return internalID, err
 }
 
-// InsertBagRequest inserts a new bag request
+// InsertBagRequest inserts a new bag request. An address that already has an open request is
+// not stored again, so repeated submissions do not pile up in the admin list.
 func InsertBagRequest(ctx context.Context, email string) error {
-	_, err := database.DB.Exec(ctx, "INSERT INTO bag_requests (email) VALUES ($1)", email)
+	_, err := database.DB.Exec(ctx,
+		`INSERT INTO bag_requests (email)
+		 SELECT $1
+		 WHERE NOT EXISTS (SELECT 1 FROM bag_requests WHERE lower(email) = lower($1) AND handled = FALSE)`,
+		email)
 	return err
 }
 

@@ -15,6 +15,9 @@ import (
 // without a limit a single request could fill the server's memory and temp storage.
 const maxUploadBodyBytes = 32 << 20
 
+// maxFormBodyBytes caps the body of the small public forms
+const maxFormBodyBytes = 64 << 10
+
 // RegisterRoutes registers all application routes
 func RegisterRoutes(e *echo.Echo, baseURL string) {
 	e.GET("/health", func(c *echo.Context) error {
@@ -46,7 +49,7 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 	e.GET("/impressum", app.ImpressumHandler)
 	e.GET("/datenschutz", app.DatenschutzHandler)
 	e.GET("/werkzeug-anfordern", app.RequestBagHandler)
-	e.POST("/werkzeug-anfordern", app.RequestBagPostHandler)
+	e.POST("/werkzeug-anfordern", app.RequestBagPostHandler, echomw.BodyLimit(maxFormBodyBytes))
 
 	// Admin routes for token management
 	adminGroup := e.Group("/admin", middleware.SameOriginOnly, middleware.BasicAuth)
