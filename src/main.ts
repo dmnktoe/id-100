@@ -4,7 +4,7 @@
  */
 
 import { initLogger } from "./lib/logger";
-import { initCookieConsent } from "./lib/cookie-consent";
+import { initAnalytics } from "./lib/analytics";
 import { initBrandAnimation } from "./lib/brand-animation";
 import { initDrawer } from "./lib/drawer";
 import { initLazyImages } from "./lib/lazy-images";
@@ -19,8 +19,7 @@ import { initProductSlideshow } from "./lib/product-slideshow";
   // Initialize monitoring first to catch early errors
   initLogger();
 
-  // Cookie consent & analytics
-  initCookieConsent();
+  initAnalytics();
 
   // Brand animation logic
   initBrandAnimation();
