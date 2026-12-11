@@ -42,7 +42,6 @@ func TestBuilder_ForPage(t *testing.T) {
 		})
 	}
 
-	// Test unknown page returns default
 	t.Run("unknown_page", func(t *testing.T) {
 		meta := builder.ForPage("unknown")
 		defaultMeta := builder.Default()

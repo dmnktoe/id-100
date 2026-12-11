@@ -14,14 +14,12 @@ import (
 	"id-100/internal/utils"
 )
 
-// UserDeleteContributionHandler allows users to delete their own contributions from the current session
 func UserDeleteContributionHandler(c *echo.Context) error {
 	contributionID, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "Invalid contribution ID"})
 	}
 
-	// Get token info from middleware context
 	tokenID, ok := c.Get(middleware.ContextKeyTokenID).(int)
 	if !ok {
 		return c.JSON(http.StatusForbidden, map[string]string{"error": "Token not found"})
@@ -43,7 +41,6 @@ func UserDeleteContributionHandler(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to delete contribution"})
 	}
 
-	// Delete from S3 storage
 	if imageURL != "" {
 		s3Err := utils.DeleteFromS3(ctx, imageURL)
 		if s3Err != nil {

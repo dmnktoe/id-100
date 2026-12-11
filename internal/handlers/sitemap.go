@@ -10,25 +10,20 @@ import (
 	"id-100/internal/seo"
 )
 
-// SitemapHandler generates and serves the sitemap.xml
 func SitemapHandler(c *echo.Context) error {
-	// Get base URL from request
 	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 
-	// Get all ID numbers from the database
 	deriven, err := repository.GetDerivenList(c.Request().Context(), "", 1000, 0) // Get up to 1000 IDs
 	if err != nil {
 		logger.Error(c.Request().Context(), "list deriven for sitemap", err)
 		return c.String(http.StatusInternalServerError, "Failed to generate sitemap")
 	}
 
-	// Extract ID numbers
 	idNumbers := make([]int, len(deriven))
 	for i, d := range deriven {
 		idNumbers[i] = d.Number
 	}
 
-	// Generate sitemap
 	sitemapXML, err := seo.GenerateSitemap(baseURL, idNumbers)
 	if err != nil {
 		logger.Error(c.Request().Context(), "generate sitemap", err)

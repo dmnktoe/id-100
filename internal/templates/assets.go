@@ -12,7 +12,6 @@ var (
 	assetManifestOnce sync.Once
 )
 
-// LoadAssetManifest loads the asset manifest from disk
 func LoadAssetManifest() map[string]string {
 	assetManifestOnce.Do(func() {
 		manifestPath := "web/static/manifest.json"
@@ -42,12 +41,10 @@ func LoadAssetManifest() map[string]string {
 	return assetManifest
 }
 
-// GetAssetPath returns the versioned path for an asset
 func GetAssetPath(assetName string) string {
 	manifest := LoadAssetManifest()
 	if path, ok := manifest[assetName]; ok {
 		return path
 	}
-	// Fallback to the asset name itself
 	return "/static/" + assetName
 }

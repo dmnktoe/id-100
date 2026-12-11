@@ -31,28 +31,23 @@ const (
 	maxPlayerCityLength = 100
 	maxCommentLength    = 100
 
-	// uploadedURL is where a player lands after a successful upload
 	uploadedURL = "/upload?uploaded=1"
 	// uploadFailedMessage is shown for failures the player cannot do anything about
 	uploadFailedMessage = "Der Upload ist fehlgeschlagen. Bitte versuche es erneut."
 
-	// maxImageEdge is the longest side of a stored image; larger uploads are scaled down
 	maxImageEdge = 2560
 )
 
-// UploadGetHandler displays the upload form
 func UploadGetHandler(c *echo.Context) error {
 	ctx := c.Request().Context()
 	stats := utils.GetFooterStats()
 
-	// Get deriven list
 	list, err := repository.GetDerivenForUpload(ctx)
 	if err != nil {
 		logger.Error(ctx, "list deriven for upload", err)
 		return c.String(http.StatusInternalServerError, "Datenbankfehler")
 	}
 
-	// Fetch session uploads for this token/session
 	tokenID, _ := c.Get(middleware.ContextKeyTokenID).(int)
 	sessionNumber, _ := c.Get(middleware.ContextKeySessionNumber).(int)
 	sessionContribs, err := repository.GetSessionUploads(ctx, tokenID, sessionNumber)
@@ -61,7 +56,6 @@ func UploadGetHandler(c *echo.Context) error {
 		sessionContribs = []map[string]interface{}{}
 	}
 
-	// Normalize image URLs
 	for _, sc := range sessionContribs {
 		if imgUrl, ok := sc["image_url"].(string); ok {
 			sc["image_url"] = utils.EnsureFullImageURL(imgUrl)
@@ -72,13 +66,11 @@ func UploadGetHandler(c *echo.Context) error {
 	maxUploads, _ := c.Get(middleware.ContextKeyMaxUploads).(int)
 	totalUploads, _ := c.Get(middleware.ContextKeyTotalUploads).(int)
 
-	// Build a map[string]bool of derive numbers that were uploaded in THIS session/token
 	uploadedNumbers := make(map[string]bool)
 	totalPoints := 0
 	for _, sc := range sessionContribs {
 		if num, ok := sc["number"].(int); ok {
 			uploadedNumbers[strconv.Itoa(num)] = true
-			// Find the points for this derive number
 			for _, d := range list {
 				if d.Number == num {
 					totalPoints += d.Points
@@ -88,7 +80,6 @@ func UploadGetHandler(c *echo.Context) error {
 		}
 	}
 
-	// Generate SEO metadata
 	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("upload")
@@ -113,11 +104,9 @@ func UploadGetHandler(c *echo.Context) error {
 	}))
 }
 
-// UploadPostHandler handles image upload
 func UploadPostHandler(c *echo.Context) error {
 	ctx := c.Request().Context()
 
-	// Get token info from middleware context
 	tokenID, ok := c.Get(middleware.ContextKeyTokenID).(int)
 	if !ok {
 		return uploadFailed(c, http.StatusForbidden, "Token nicht gefunden")
@@ -175,20 +164,17 @@ func UploadPostHandler(c *echo.Context) error {
 		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
-	// generate tiny LQIP (data-uri) and store it
 	lqip, lqipErr := utils.GenerateLQIP(img, 24)
 	if lqipErr != nil {
 		logger.Warn(ctx, "generate image placeholder", lqipErr, slog.String("image", fileName))
 		lqip = ""
 	}
 
-	// Get optional user comment
 	userComment := c.FormValue("comment")
 	if runes := []rune(userComment); len(runes) > maxCommentLength {
 		userComment = string(runes[:maxCommentLength])
 	}
 
-	// Store just the filename in DB
 	_, err = repository.CreateContribution(ctx, repository.NewContribution{
 		Session:      repository.UploadSession{TokenID: tokenID, SessionNumber: sessionNumber},
 		DeriveID:     deriveID,
@@ -233,7 +219,6 @@ func wantsJSON(c *echo.Context) bool {
 	return strings.Contains(c.Request().Header.Get("Accept"), "application/json")
 }
 
-// uploadFailed answers a failed upload in the form the client asked for
 func uploadFailed(c *echo.Context, status int, message string) error {
 	if wantsJSON(c) {
 		return c.JSON(status, map[string]string{"error": message})
@@ -251,7 +236,6 @@ func newImageFileName(deriveNumber int) (string, error) {
 	return fmt.Sprintf("derive_%d_%d_%s.webp", deriveNumber, time.Now().Unix(), hex.EncodeToString(suffix)), nil
 }
 
-// SetPlayerNameHandler handles the name entry form submission
 func SetPlayerNameHandler(c *echo.Context) error {
 	// The bag is the one the token middleware authenticated, never one named in the form
 	tokenID, ok := c.Get(middleware.ContextKeyTokenID).(int)
@@ -271,7 +255,6 @@ func SetPlayerNameHandler(c *echo.Context) error {
 			fmt.Sprintf("Der Ort darf höchstens %d Zeichen lang sein.", maxPlayerCityLength))
 	}
 
-	// Consent checkbox (required)
 	if c.FormValue("agree_privacy") == "" {
 		return middleware.RenderNameForm(c, http.StatusBadRequest,
 			"Bitte bestätige die Datenschutzerklärung und dass du keine erkennbaren Personen ohne Einwilligung hochlädst.")
@@ -283,11 +266,9 @@ func SetPlayerNameHandler(c *echo.Context) error {
 			"Dein Name konnte nicht gespeichert werden. Bitte versuche es erneut.")
 	}
 
-	// Redirect to upload page
 	return c.Redirect(http.StatusSeeOther, "/upload")
 }
 
-// EndSessionHandler allows a user to end their session and reset the bag for the next player
 func EndSessionHandler(c *echo.Context) error {
 	tokenID, ok := c.Get(middleware.ContextKeyTokenID).(int)
 	if !ok {
@@ -296,7 +277,6 @@ func EndSessionHandler(c *echo.Context) error {
 		})
 	}
 
-	// Reset the token using the same function as admin
 	rows, err := repository.ResetToken(c.Request().Context(), strconv.Itoa(tokenID))
 	if err != nil {
 		logger.Error(c.Request().Context(), "end session", err, slog.Int("token_id", tokenID))

@@ -87,7 +87,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// fakeS3 keeps the objects that were stored
 type fakeS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte
@@ -139,7 +138,6 @@ func (f *fakeS3) putCount() int {
 	return f.puts
 }
 
-// bag is an upload token created for one test
 type bag struct {
 	id    int
 	token string
@@ -171,7 +169,6 @@ func newBag(t *testing.T, maxUploads int) bag {
 	return bag{id: id, token: token, name: name}
 }
 
-// tokenState reads the columns of a bag the tests assert on
 type tokenState struct {
 	player, city  string
 	totalUploads  int
@@ -310,13 +307,11 @@ func (b *browser) hasSessionCookie() bool {
 	return false
 }
 
-// scan opens the QR code URL of a bag
 func (b *browser) scan(bg bag) response {
 	b.t.Helper()
 	return b.get("/upload?token=" + url.QueryEscape(bg.token))
 }
 
-// register scans the bag and registers a player
 func (b *browser) register(bg bag, name, city string) {
 	b.t.Helper()
 	if res := b.scan(bg); res.status != http.StatusSeeOther {

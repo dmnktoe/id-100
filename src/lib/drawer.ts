@@ -151,7 +151,6 @@ export function initDrawer(): void {
       drawer.open(html, target, pushState, trigger)
     );
 
-  // dismiss: backdrop click + Escape
   backdrop.addEventListener("click", () => drawer.close(true));
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && drawer.isOpen) {
@@ -170,7 +169,6 @@ export function initDrawer(): void {
   document.addEventListener("pointerenter", prefetch, true);
   document.addEventListener("touchstart", prefetch, { passive: true });
 
-  // open id cards in the drawer
   document.addEventListener("click", (e) => {
     if (!(e.target instanceof Element) || opensElsewhere(e)) return;
     const card = e.target.closest<HTMLElement>(".id-card");
@@ -201,7 +199,6 @@ export function initDrawer(): void {
       });
   });
 
-  // sync drawer with browser back/forward
   window.addEventListener("popstate", () => {
     const target = parseDrawerLocation(window.location);
     if (!target) {

@@ -15,10 +15,8 @@ import (
 // without a limit a single request could fill the server's memory and temp storage.
 const maxUploadBodyBytes = 32 << 20
 
-// maxFormBodyBytes caps the body of the small public forms
 const maxFormBodyBytes = 64 << 10
 
-// RegisterRoutes registers all application routes
 func RegisterRoutes(e *echo.Echo, baseURL string) {
 	e.GET("/health", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]string{
@@ -29,7 +27,6 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 
 	e.GET("/api/stats", StatsHandler)
 
-	// Sitemap and crawler rules for SEO
 	e.GET("/sitemap.xml", SitemapHandler)
 	e.GET("/robots.txt", RobotsHandler)
 
@@ -52,7 +49,6 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 	e.GET("/werkzeug-anfordern", app.RequestBagHandler)
 	e.POST("/werkzeug-anfordern", app.RequestBagPostHandler, echomw.BodyLimit(maxFormBodyBytes))
 
-	// Admin routes for token management
 	adminGroup := e.Group("/admin", middleware.SameOriginOnly, middleware.BasicAuth)
 	adminGroup.GET("", admin.AdminDashboardHandler)
 	adminGroup.GET("/tokens", admin.AdminTokenListHandler)
@@ -67,9 +63,7 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 		return admin.AdminDownloadQRHandler(c, baseURL)
 	})
 
-	// Werkzeug request management
 	adminGroup.POST("/werkzeug-anfragen/:id/complete", admin.AdminBagRequestCompleteHandler)
 
-	// Contribution deletion
 	adminGroup.POST("/contributions/:id/delete", admin.AdminDeleteContributionHandler)
 }

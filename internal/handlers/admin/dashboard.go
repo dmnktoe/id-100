@@ -13,41 +13,34 @@ import (
 	"id-100/internal/utils"
 )
 
-// AdminDashboardHandler shows the admin dashboard
 func AdminDashboardHandler(c *echo.Context) error {
-	// Get all tokens
 	tokens, err := repository.GetAllTokens(c.Request().Context())
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "Database error")
 	}
 
-	// Get recent contributions
 	recentContribs, err := repository.GetRecentContributions(c.Request().Context(), 20)
 	if err != nil {
 		logger.Warn(c.Request().Context(), "fetch recent contributions", err)
 		recentContribs = []models.RecentContrib{}
 	}
 
-	// Normalize image URLs
 	for i := range recentContribs {
 		recentContribs[i].ImageUrl = utils.EnsureFullImageURL(recentContribs[i].ImageUrl)
 	}
 
-	// Fetch bag requests (with optional status filter)
 	status := c.QueryParam("bag_status")
 	tab := c.QueryParam("tab")
 	if tab != "tokens" && tab != "requests" && tab != "contribs" {
 		tab = "tokens"
 	}
 
-	// Get counts for filter badges
 	openCount, handledCount, err := repository.GetBagRequestCounts(c.Request().Context())
 	if err != nil {
 		logger.Warn(c.Request().Context(), "fetch bag request counts", err)
 		openCount, handledCount = 0, 0
 	}
 
-	// Get bag requests
 	bagRequests, err := repository.GetBagRequests(c.Request().Context(), status, 50)
 	if err != nil {
 		logger.Warn(c.Request().Context(), "fetch bag requests", err)

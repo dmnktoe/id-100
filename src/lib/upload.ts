@@ -1,8 +1,3 @@
-/**
- * Upload page functionality
- * Handles the task preview, image selection, the upload itself and session management
- */
-
 import { getErrorMessage, readJson } from "./utils";
 
 interface ApiResult {
@@ -35,9 +30,6 @@ function reportFailure(response: Response, data: Partial<ApiResult>): void {
   }
 }
 
-/**
- * Initialize upload page functionality
- */
 export function initUpload(): void {
   forgetUploadedParam();
 
@@ -56,9 +48,6 @@ export function initUpload(): void {
   });
 }
 
-/**
- * Show the text and points of the selected task below the task list
- */
 function initTaskPreview(): void {
   const select = document.getElementById("deriveInput") as HTMLSelectElement | null;
   const preview = document.getElementById("taskPreview") as HTMLElement | null;
@@ -307,9 +296,6 @@ function forgetUploadedParam(): void {
   history.replaceState(null, "", location.pathname + (query ? "?" + query : ""));
 }
 
-/**
- * Delete a session upload
- */
 export async function deleteSessionUpload(id: number, _btn: HTMLElement): Promise<void> {
   if (!confirm("Upload wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden."))
     return;
@@ -329,9 +315,6 @@ export async function deleteSessionUpload(id: number, _btn: HTMLElement): Promis
   }
 }
 
-/**
- * End session - return bag for next player
- */
 export async function endSession(): Promise<void> {
   if (
     !confirm(

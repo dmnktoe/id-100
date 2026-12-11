@@ -1,9 +1,7 @@
 package seo
 
-// SiteName is the name of the site in Open Graph tags and structured data
 const SiteName = "Innenstadt ID-100"
 
-// PageConfig holds SEO configuration for a single page
 type PageConfig struct {
 	Path        string
 	Title       string
@@ -13,7 +11,6 @@ type PageConfig struct {
 	NoIndex bool
 }
 
-// Config holds all SEO configurations for the application
 type Config struct {
 	DefaultTitle       string
 	DefaultDescription string
@@ -21,7 +18,6 @@ type Config struct {
 	Pages              map[string]PageConfig
 }
 
-// GetConfig returns the centralized SEO configuration
 func GetConfig() *Config {
 	return &Config{
 		DefaultTitle:       "Innenstadt (🏠) ID (🆔) - 100 (💯)",

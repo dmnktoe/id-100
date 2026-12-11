@@ -12,7 +12,6 @@ import (
 	"id-100/internal/utils"
 )
 
-// AdminTokenResetHandler resets a token for the next player
 func AdminTokenResetHandler(c *echo.Context) error {
 	tokenID := c.Param("id")
 
@@ -32,7 +31,6 @@ func AdminTokenResetHandler(c *echo.Context) error {
 	})
 }
 
-// AdminTokenDeactivateHandler deactivates a token
 func AdminTokenDeactivateHandler(c *echo.Context) error {
 	tokenID := c.Param("id")
 
@@ -50,7 +48,6 @@ func AdminTokenDeactivateHandler(c *echo.Context) error {
 	})
 }
 
-// AdminTokenAssignHandler assigns a token to a specific player
 func AdminTokenAssignHandler(c *echo.Context) error {
 	tokenID := c.Param("id")
 
@@ -87,7 +84,6 @@ func AdminTokenAssignHandler(c *echo.Context) error {
 	})
 }
 
-// AdminTokenListHandler returns JSON list of all tokens
 func AdminTokenListHandler(c *echo.Context) error {
 	tokens, err := repository.GetAllTokens(c.Request().Context())
 	if err != nil {
@@ -100,7 +96,6 @@ func AdminTokenListHandler(c *echo.Context) error {
 	})
 }
 
-// AdminCreateTokenHandler creates a new token/bag
 func AdminCreateTokenHandler(c *echo.Context, baseURL string) error {
 	type CreateRequest struct {
 		BagName    string `json:"bag_name"`
@@ -124,7 +119,6 @@ func AdminCreateTokenHandler(c *echo.Context, baseURL string) error {
 		req.MaxUploads = 100 // Default
 	}
 
-	// Generate secure token
 	token, err := utils.GenerateSecureToken(40)
 	if err != nil {
 		logger.Error(c.Request().Context(), "generate token", err)
@@ -133,7 +127,6 @@ func AdminCreateTokenHandler(c *echo.Context, baseURL string) error {
 		})
 	}
 
-	// Insert into database
 	tokenID, err := repository.CreateToken(c.Request().Context(), token, req.BagName, req.MaxUploads)
 	if err != nil {
 		logger.Error(c.Request().Context(), "create token", err)
@@ -142,7 +135,6 @@ func AdminCreateTokenHandler(c *echo.Context, baseURL string) error {
 		})
 	}
 
-	// Generate upload URL
 	uploadURL := fmt.Sprintf("%s/upload?token=%s", baseURL, token)
 
 	return c.JSON(http.StatusOK, map[string]interface{}{
@@ -155,7 +147,6 @@ func AdminCreateTokenHandler(c *echo.Context, baseURL string) error {
 	})
 }
 
-// AdminUpdateQuotaHandler updates the max_uploads quota for a token
 func AdminUpdateQuotaHandler(c *echo.Context) error {
 	tokenID := c.Param("id")
 

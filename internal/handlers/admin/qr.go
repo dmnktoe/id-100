@@ -12,20 +12,16 @@ import (
 	"id-100/internal/utils"
 )
 
-// AdminDownloadQRHandler generates and returns QR code as SVG or PNG
 func AdminDownloadQRHandler(c *echo.Context, baseURL string) error {
 	tokenID := c.Param("id")
 
-	// Get token from database
 	token, bagName, err := repository.GetTokenByID(c.Request().Context(), tokenID)
 	if err != nil {
 		return c.String(http.StatusNotFound, "Token not found")
 	}
 
-	// Generate upload URL
 	uploadURL := fmt.Sprintf("%s/upload?token=%s", baseURL, token)
 
-	// Check format parameter
 	format := c.QueryParam("format")
 	if format == "" {
 		format = "png" // default
@@ -33,7 +29,6 @@ func AdminDownloadQRHandler(c *echo.Context, baseURL string) error {
 
 	switch format {
 	case "svg":
-		// Generate SVG QR code using custom SVG generation
 		svg, err := utils.GenerateQRCodeSVG(uploadURL, bagName)
 		if err != nil {
 			return c.String(http.StatusInternalServerError, "QR generation failed")
@@ -45,7 +40,6 @@ func AdminDownloadQRHandler(c *echo.Context, baseURL string) error {
 		return c.String(http.StatusOK, svg)
 
 	case "png":
-		// Generate PNG QR code
 		qr, err := qrcode.New(uploadURL, qrcode.High)
 		if err != nil {
 			return c.String(http.StatusInternalServerError, "QR generation failed")

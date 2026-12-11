@@ -16,7 +16,7 @@ Eine moderne Go-Webanwendung fuer kreative Dokumentationen mit Echo, PostgreSQL,
 - S3-kompatibler Storage ueber MinIO
 - PostgreSQL fuer Daten und Migrations
 - Meilisearch fuer City Autocomplete
-- Umami Analytics mit Cookie-Consent (datenschutzfreundlich)
+- Umami Analytics (ohne Cookies, datenschutzfreundlich)
 - Favicons und Web-App-Manifest (PWA-Icons)
 - Hot Reload via Air ([.air.toml](.air.toml))
 - Komplettes lokales Setup via Docker Compose
@@ -97,7 +97,7 @@ Wichtige Variablen:
 | `SESSION_SECRET` | Schluessel fuer das Session-Cookie der Upload-Seite |
 | `ADMIN_USERNAME` | Admin User |
 | `ADMIN_PASSWORD` | Admin Passwort |
-| `SENTRY_DSN` | Optional: Fehler-Monitoring (Backend und Frontend) |
+| `SENTRY_DSN` | Optional: Fehlerberichte an Sentry (Backend und Frontend, nur Fehler – kein Tracing, kein Session Replay) |
 | `UMAMI_SCRIPT_URL`, `UMAMI_WEBSITE_ID` | Optional: Umami Analytics |
 
 ## Datenbank und Migrationen

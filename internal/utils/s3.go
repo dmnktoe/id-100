@@ -14,7 +14,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-// extractFileNameFromURL extracts the filename from a MinIO/S3 storage URL
 func extractFileNameFromURL(imageURL string) (string, error) {
 	if imageURL == "" {
 		return "", fmt.Errorf("empty URL")
@@ -45,7 +44,6 @@ func extractFileNameFromURL(imageURL string) (string, error) {
 	return fileName, nil
 }
 
-// newS3Client creates a client for the configured S3-compatible storage (MinIO)
 func newS3Client(ctx context.Context) (*s3.Client, error) {
 	cfg, err := config.LoadDefaultConfig(ctx,
 		config.WithRegion(os.Getenv("S3_REGION")),
@@ -67,7 +65,6 @@ func newS3Client(ctx context.Context) (*s3.Client, error) {
 	}), nil
 }
 
-// UploadToS3 stores an object under the given key in the upload bucket
 func UploadToS3(ctx context.Context, key string, body []byte, contentType string) error {
 	s3Client, err := newS3Client(ctx)
 	if err != nil {
@@ -88,9 +85,6 @@ func UploadToS3(ctx context.Context, key string, body []byte, contentType string
 
 // DeleteFromS3 extracts the file key from the image URL and deletes it from S3/MinIO
 func DeleteFromS3(ctx context.Context, imageURL string) error {
-	// Extract the filename from the URL path
-	// Example: http://minio:9000/id100-images/derive_1_1234567890.webp
-	// or: http://localhost:9000/id100-images/derive_1_1234567890.webp
 	fileName, err := extractFileNameFromURL(imageURL)
 	if err != nil {
 		return err

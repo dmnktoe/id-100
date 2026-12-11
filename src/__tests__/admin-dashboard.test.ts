@@ -1,6 +1,3 @@
-/**
- * Tests for admin-dashboard module
- */
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import {
   initAdminDashboard,
@@ -491,7 +488,6 @@ describe("deleteContribution", () => {
     expect(card?.style.opacity).toBe("0");
     expect(card?.style.transition).toBe("opacity 0.3s");
 
-    // Fast-forward time
     vi.advanceTimersByTime(300);
     expect(document.getElementById("contrib-1")).toBeNull();
   });

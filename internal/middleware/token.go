@@ -19,7 +19,6 @@ import (
 )
 
 const (
-	// UploadCooldownDuration is the minimum time between uploads for the same token
 	UploadCooldownDuration = 5 * time.Second
 
 	// maxTokenFormSize bounds the form-encoded body that is parsed while looking for a token
@@ -171,7 +170,6 @@ func UploadQuota(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-// RenderNameForm renders the form in which a player registers for the bag
 func RenderNameForm(c *echo.Context, status int, formError string) error {
 	bagName, _ := c.Get(ContextKeyBagName).(string)
 	data := map[string]interface{}{"BagName": bagName}
@@ -181,7 +179,6 @@ func RenderNameForm(c *echo.Context, status int, formError string) error {
 	return renderTokenPage(c, status, "Willkommen", "enter_name.content", data)
 }
 
-// RenderLimitReached renders the page shown when the bag's upload limit is used up
 func RenderLimitReached(c *echo.Context, totalUploads, maxUploads int) error {
 	return renderTokenPage(c, http.StatusForbidden, "Upload-Limit erreicht", "limit_reached.content", map[string]interface{}{
 		"TotalUploads": totalUploads,
@@ -189,7 +186,6 @@ func RenderLimitReached(c *echo.Context, totalUploads, maxUploads int) error {
 	})
 }
 
-// EndSession removes the token from the session cookie of the current request
 func EndSession(c *echo.Context) {
 	session, _ := Store.Get(c.Request(), SessionName)
 	dropSession(c, session)
@@ -256,7 +252,6 @@ func saveSession(c *echo.Context, session *sessions.Session, token string, sessi
 	return true
 }
 
-// dropSession expires the session cookie
 func dropSession(c *echo.Context, session *sessions.Session) {
 	session.Values = map[interface{}]interface{}{}
 	opts := *Store.Options

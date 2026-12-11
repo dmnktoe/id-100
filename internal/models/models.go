@@ -2,7 +2,6 @@ package models
 
 import "time"
 
-// Derive represents a derive record
 type Derive struct {
 	ID           int    `json:"id"`
 	Number       int    `json:"number"`
@@ -11,13 +10,11 @@ type Derive struct {
 	ImageUrl     string `json:"image_url"`
 	ImageLqip    string `json:"image_lqip"`
 	ContribCount int    `json:"contrib_count"`
-	// Points assigned to the derive (used for badges and overlay selection)
-	Points int `json:"points"`
+	Points       int    `json:"points"`
 	// PointsTier maps points to 1..3 for styling purposes
 	PointsTier int `json:"points_tier"`
 }
 
-// Contribution represents a user contribution
 type Contribution struct {
 	ImageUrl    string
 	ImageLqip   string
@@ -27,7 +24,6 @@ type Contribution struct {
 	CreatedAt   time.Time
 }
 
-// FooterStats holds database statistics for the footer
 type FooterStats struct {
 	TotalDeriven       int
 	TotalContributions int
@@ -36,7 +32,6 @@ type FooterStats struct {
 	LastActivity       time.Time
 }
 
-// TokenInfo holds information about an upload token
 type TokenInfo struct {
 	ID                int       `json:"id"`
 	Token             string    `json:"token"`
@@ -52,7 +47,6 @@ type TokenInfo struct {
 	Remaining         int       `json:"remaining"`
 }
 
-// RecentContrib represents a recent contribution for the admin dashboard
 type RecentContrib struct {
 	ID           int
 	ImageUrl     string
@@ -60,7 +54,6 @@ type RecentContrib struct {
 	DeriveNumber int
 }
 
-// BagRequest represents a bag request
 type BagRequest struct {
 	ID        int
 	Email     string
@@ -68,7 +61,6 @@ type BagRequest struct {
 	Handled   bool
 }
 
-// PageNumber represents pagination information
 type PageNumber struct {
 	Number    int
 	IsCurrent bool

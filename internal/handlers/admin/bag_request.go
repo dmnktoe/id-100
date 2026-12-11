@@ -11,7 +11,6 @@ import (
 	"id-100/internal/repository"
 )
 
-// AdminBagRequestCompleteHandler marks a bag request as handled
 func AdminBagRequestCompleteHandler(c *echo.Context) error {
 	idStr := c.Param("id")
 	id, err := strconv.Atoi(idStr)

@@ -1,6 +1,3 @@
-/**
- * Tests for utils module
- */
 import { describe, it, expect } from "vitest";
 import { getErrorMessage } from "../lib/utils";
 

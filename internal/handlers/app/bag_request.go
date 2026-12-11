@@ -15,11 +15,9 @@ import (
 	"id-100/internal/utils"
 )
 
-// RequestBagHandler displays the bag request form
 func RequestBagHandler(c *echo.Context) error {
 	stats := utils.GetFooterStats()
 
-	// Generate SEO metadata
 	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("request_bag")
@@ -42,7 +40,6 @@ func RequestBagHandler(c *echo.Context) error {
 	}))
 }
 
-// RequestBagPostHandler handles bag request submissions
 func RequestBagPostHandler(c *echo.Context) error {
 	type payload struct {
 		Email string `json:"email"`

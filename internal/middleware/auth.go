@@ -12,10 +12,8 @@ import (
 	"id-100/internal/logger"
 )
 
-// Store is the session store
 var Store *sessions.CookieStore
 
-// InitSessionStore initializes the session store with the provided secret
 func InitSessionStore(secret string, isProduction bool) {
 	Store = sessions.NewCookieStore([]byte(secret))
 	Store.Options = &sessions.Options{
@@ -27,7 +25,6 @@ func InitSessionStore(secret string, isProduction bool) {
 	}
 }
 
-// BasicAuth provides basic authentication middleware for admin routes
 func BasicAuth(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		adminUser := os.Getenv("ADMIN_USERNAME")

@@ -11,10 +11,8 @@ import (
 	"id-100/internal/logger"
 )
 
-// DB is the database connection pool
 var DB *pgxpool.Pool
 
-// Init initializes the database connection and runs migrations
 func Init() {
 	connStr := os.Getenv("DATABASE_URL")
 
@@ -24,11 +22,9 @@ func Init() {
 		log.Fatal(err)
 	}
 
-	// Run migrations from migration files
 	runMigrations()
 }
 
-// Close closes the database connection
 func Close() {
 	if DB != nil {
 		DB.Close()

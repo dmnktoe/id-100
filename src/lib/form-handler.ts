@@ -1,12 +1,6 @@
-/**
- * Form handler module
- * Handles form submissions (e.g., request bag form)
- */
-
 import { logger } from "./logger";
 
 export function initFormHandlers(): void {
-  // Formular "werkzeug anfordern" submission handler
   document.addEventListener("submit", (e) => {
     const form = e.target as HTMLFormElement;
     if (!form || form.id !== "requestBagForm") return;

@@ -1,6 +1,3 @@
-/**
- * Tests for upload module
- */
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { initUpload, deleteSessionUpload, endSession } from "../lib/upload";
 
@@ -95,7 +92,6 @@ describe("initUpload", () => {
     vi.stubGlobal("XMLHttpRequest", FakeXHR);
     URL.createObjectURL = vi.fn(() => "blob:preview");
     URL.revokeObjectURL = vi.fn();
-    // Mock location
     delete (window as any).location;
     window.location = {
       ...window.location,

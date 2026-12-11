@@ -20,16 +20,13 @@ func GenerateLQIP(src image.Image, maxWidth int) (string, error) {
 	w := src.Bounds().Dx()
 	h := src.Bounds().Dy()
 	if w <= maxWidth {
-		// encode original at low quality
 		return encodeWebPDataURI(src, 30)
 	}
-	// calculate new size
 	ratio := float64(maxWidth) / float64(w)
 	nw := maxWidth
 	nh := int(float64(h) * ratio)
 
 	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
-	// use high quality scaler
 	xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), draw.Over, nil)
 
 	return encodeWebPDataURI(dst, 30)

@@ -49,7 +49,6 @@ func RequestLogger() echo.MiddlewareFunc {
 	})
 }
 
-// redactToken replaces the value of the token query parameter in a request URI
 func redactToken(uri string) string {
 	path, query, found := strings.Cut(uri, "?")
 	if !found {

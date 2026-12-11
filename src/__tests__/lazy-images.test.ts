@@ -1,6 +1,3 @@
-/**
- * Tests for lazy-images module
- */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { initLazyImages } from "../lib/lazy-images";
 
@@ -22,10 +19,8 @@ describe("initLazyImages", () => {
 
     initLazyImages();
 
-    // Should set placeholder
     expect(img?.src).toContain("data:image/png");
 
-    // Should be marked as initialized
     expect(img?.dataset.lazyInitialized).toBe("1");
   });
 
@@ -39,7 +34,6 @@ describe("initLazyImages", () => {
 
     initLazyImages();
 
-    // Should not change already initialized image
     expect(img?.src).toBe(originalSrc);
   });
 
@@ -50,14 +44,12 @@ describe("initLazyImages", () => {
 
     const img = document.querySelector<HTMLImageElement>("img.lazy")!;
 
-    // Mock complete image with matching src
     Object.defineProperty(img, "complete", { value: true, writable: true });
     Object.defineProperty(img, "naturalWidth", { value: 100, writable: true });
     Object.defineProperty(img, "currentSrc", { value: "/full.jpg", writable: true });
 
     initLazyImages();
 
-    // Should be marked as loaded
     expect(img.classList.contains("loaded")).toBe(true);
   });
 
@@ -100,7 +92,6 @@ describe("initLazyImages", () => {
   });
 
   it("should fallback to eager loading if IntersectionObserver is not available", () => {
-    // Mock no IntersectionObserver
     const originalIO = global.IntersectionObserver;
     // @ts-ignore
     delete global.IntersectionObserver;
@@ -113,10 +104,8 @@ describe("initLazyImages", () => {
 
     initLazyImages();
 
-    // Should set src directly
     expect(img.src).toContain("/full.jpg");
 
-    // Restore IntersectionObserver
     global.IntersectionObserver = originalIO;
   });
 });

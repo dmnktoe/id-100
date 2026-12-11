@@ -13,7 +13,6 @@ import (
 	"id-100/internal/utils"
 )
 
-// AdminDeleteContributionHandler deletes a contribution from the admin panel
 func AdminDeleteContributionHandler(c *echo.Context) error {
 	contributionID, err := strconv.Atoi(c.Param("id"))
 	if err != nil {
@@ -31,7 +30,6 @@ func AdminDeleteContributionHandler(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to delete contribution"})
 	}
 
-	// Delete from S3 storage if the image exists
 	if imageURL != "" {
 		s3Err := utils.DeleteFromS3(ctx, imageURL)
 		if s3Err != nil {

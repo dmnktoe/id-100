@@ -1,6 +1,3 @@
-/**
- * Tests for brand-animation module
- */
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { initBrandAnimation } from "../lib/brand-animation";
 

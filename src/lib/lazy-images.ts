@@ -1,8 +1,3 @@
-/**
- * Lazy image loading module
- * Implements blur-up image loading with IntersectionObserver
- */
-
 export function initLazyImages(root?: Document | HTMLElement, observerRoot?: Element | null): void {
   const container = root || document;
   const images = Array.from(container.querySelectorAll<HTMLImageElement>("img.lazy"));

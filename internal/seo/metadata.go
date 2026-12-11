@@ -8,27 +8,23 @@ import (
 // maxDescriptionLength is roughly what search engines show of a meta description
 const maxDescriptionLength = 160
 
-// Metadata holds all SEO-related metadata for a page
 type Metadata struct {
 	Title       string
 	Description string
 	ImageURL    string
 	// URL is the canonical URL of the page
-	URL  string
-	Type string // "website" or "article"
-	// NoIndex keeps the page out of search results
+	URL     string
+	Type    string // "website" or "article"
 	NoIndex bool
 	// StructuredData is rendered as schema.org JSON-LD when set
 	StructuredData map[string]any
 }
 
-// Builder helps construct SEO metadata
 type Builder struct {
 	config  *Config
 	baseURL string
 }
 
-// NewBuilder creates a new SEO metadata builder
 func NewBuilder(baseURL string) *Builder {
 	return &Builder{
 		config:  GetConfig(),
@@ -36,11 +32,9 @@ func NewBuilder(baseURL string) *Builder {
 	}
 }
 
-// ForPage returns metadata for a named static page
 func (b *Builder) ForPage(pageName string) *Metadata {
 	page, exists := b.config.Pages[pageName]
 	if !exists {
-		// Return default metadata
 		return b.Default()
 	}
 
@@ -65,7 +59,6 @@ func (b *Builder) ForIndex(page int) *Metadata {
 	return meta
 }
 
-// ForID returns metadata for a specific ID page
 func (b *Builder) ForID(idNumber int, idDescription, idImageURL string) *Metadata {
 	title := fmt.Sprintf("ID #%d - Innenstadt ID - 100", idNumber)
 	description := truncate(idDescription, maxDescriptionLength)
@@ -108,7 +101,6 @@ func (b *Builder) ForID(idNumber int, idDescription, idImageURL string) *Metadat
 	}
 }
 
-// Default returns the metadata of the home page
 func (b *Builder) Default() *Metadata {
 	return &Metadata{
 		Title:       b.config.DefaultTitle,

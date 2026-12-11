@@ -1,6 +1,3 @@
-/**
- * Tests for form-handler module
- */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { initFormHandlers } from "../lib/form-handler";
 
@@ -43,12 +40,10 @@ describe("initFormHandlers", () => {
 
     form.dispatchEvent(event);
 
-    // Should show error message
     expect(resultDiv.style.display).toBe("block");
     expect(resultDiv.style.color).toBe("#d32f2f");
     expect(resultDiv.innerText).toContain("gültige E‑Mail");
 
-    // Should not have called fetch
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
@@ -95,18 +90,15 @@ describe("initFormHandlers", () => {
 
     form.dispatchEvent(event);
 
-    // Should disable button and show loading state
     expect(btn.disabled).toBe(true);
     expect(btn.innerText).toBe("sende...");
 
-    // Should call fetch
     expect(mockFetch).toHaveBeenCalledWith("/werkzeug-anfordern", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: "test@example.com" }),
     });
 
-    // Wait for async operations
     await vi.waitFor(() => {
       expect(form.innerHTML).toContain("Danke!");
     });
@@ -184,7 +176,6 @@ describe("initFormHandlers", () => {
     const form = document.getElementById("requestBagForm") as HTMLFormElement;
     const event = new Event("submit", { bubbles: true, cancelable: true });
 
-    // Should not throw when elements are missing
     expect(() => form.dispatchEvent(event)).not.toThrow();
   });
 });

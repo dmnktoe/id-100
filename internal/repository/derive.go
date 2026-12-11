@@ -9,9 +9,6 @@ import (
 	"id-100/internal/models"
 )
 
-// Repository layer for database queries - provides data access abstraction for handlers
-
-// GetDistinctCities retrieves all distinct cities from contributions
 func GetDistinctCities(ctx context.Context) ([]string, error) {
 	query := `SELECT DISTINCT user_city FROM contributions WHERE user_city IS NOT NULL AND user_city != '' ORDER BY user_city ASC`
 	rows, err := database.DB.Query(ctx, query)
@@ -34,7 +31,6 @@ func GetDistinctCities(ctx context.Context) ([]string, error) {
 	return cities, nil
 }
 
-// GetDerivenCount returns the total count of deriven (optionally filtered by city)
 func GetDerivenCount(ctx context.Context, cityFilter string) (int, error) {
 	var totalCount int
 	var err error
@@ -52,7 +48,6 @@ func GetDerivenCount(ctx context.Context, cityFilter string) (int, error) {
 	return totalCount, err
 }
 
-// GetDerivenList retrieves a paginated list of deriven (optionally filtered by city)
 func GetDerivenList(ctx context.Context, cityFilter string, limit, offset int) ([]models.Derive, error) {
 	var rows pgx.Rows
 	var err error
@@ -113,7 +108,6 @@ func GetDerivenList(ctx context.Context, cityFilter string, limit, offset int) (
 	return deriven, nil
 }
 
-// GetDeriveByNumber retrieves a single derive by its number
 func GetDeriveByNumber(ctx context.Context, number string) (*models.Derive, error) {
 	var d models.Derive
 	query := `
@@ -132,7 +126,6 @@ func GetDeriveByNumber(ctx context.Context, number string) (*models.Derive, erro
 	return &d, nil
 }
 
-// GetDeriveContributions retrieves contributions for a derive (optionally filtered by city)
 func GetDeriveContributions(ctx context.Context, deriveID int, cityFilter string) ([]models.Contribution, error) {
 	var rows pgx.Rows
 	var err error
@@ -165,7 +158,6 @@ func GetDeriveContributions(ctx context.Context, deriveID int, cityFilter string
 	return contribs, nil
 }
 
-// GetDerivenForUpload retrieves all deriven for the upload form
 func GetDerivenForUpload(ctx context.Context) ([]models.Derive, error) {
 	rows, err := database.DB.Query(ctx, `
 SELECT d.number, d.title, COALESCE(d.description, ''), COALESCE(d.points, 0) as points, COALESCE((SELECT COUNT(*) FROM contributions WHERE derive_id = d.id),0) as contrib_count
@@ -191,7 +183,6 @@ ORDER BY d.number ASC`)
 	return list, nil
 }
 
-// GetSessionUploads retrieves uploads for a specific token and session
 func GetSessionUploads(ctx context.Context, tokenID, sessionNumber int) ([]map[string]interface{}, error) {
 	uRows, err := database.DB.Query(ctx, `
 		SELECT c.id, d.number, c.image_url, COALESCE(c.image_lqip, '')
@@ -229,7 +220,6 @@ func GetSessionUploads(ctx context.Context, tokenID, sessionNumber int) ([]map[s
 	return sessionContribs, nil
 }
 
-// GetDeriveIDByNumber retrieves the internal ID for a derive by its number
 func GetDeriveIDByNumber(ctx context.Context, deriveNumber int) (int, error) {
 	var internalID int
 	err := database.DB.QueryRow(ctx, "SELECT id FROM deriven WHERE number = $1", deriveNumber).Scan(&internalID)
@@ -247,9 +237,6 @@ func InsertBagRequest(ctx context.Context, email string) error {
 	return err
 }
 
-// Admin-specific database queries
-
-// GetAllTokens retrieves all upload tokens
 func GetAllTokens(ctx context.Context) ([]models.TokenInfo, error) {
 	rows, err := database.DB.Query(ctx, `
 		SELECT id, token, COALESCE(bag_name, ''), COALESCE(current_player, ''), COALESCE(current_player_city, ''),
@@ -280,7 +267,6 @@ func GetAllTokens(ctx context.Context) ([]models.TokenInfo, error) {
 	return tokens, nil
 }
 
-// GetRecentContributions retrieves recent contributions for the admin dashboard
 func GetRecentContributions(ctx context.Context, limit int) ([]models.RecentContrib, error) {
 	contribRows, err := database.DB.Query(ctx, `
 		SELECT c.id, c.image_url, COALESCE(ul.player_name, 'Anonym'), ul.derive_number
@@ -309,7 +295,6 @@ func GetRecentContributions(ctx context.Context, limit int) ([]models.RecentCont
 	return recentContribs, nil
 }
 
-// GetBagRequestCounts retrieves counts of open and handled bag requests
 func GetBagRequestCounts(ctx context.Context) (openCount, handledCount int, err error) {
 	err = database.DB.QueryRow(ctx, "SELECT COUNT(*) FROM bag_requests WHERE handled = FALSE").Scan(&openCount)
 	if err != nil {
@@ -324,7 +309,6 @@ func GetBagRequestCounts(ctx context.Context) (openCount, handledCount int, err 
 	return openCount, handledCount, nil
 }
 
-// GetBagRequests retrieves bag requests optionally filtered by status
 func GetBagRequests(ctx context.Context, status string, limit int) ([]models.BagRequest, error) {
 	var query string
 	switch status {
@@ -357,7 +341,6 @@ func GetBagRequests(ctx context.Context, status string, limit int) ([]models.Bag
 	return bagRequests, nil
 }
 
-// MarkBagRequestHandled marks a bag request as handled
 func MarkBagRequestHandled(ctx context.Context, id int) (int64, error) {
 	res, err := database.DB.Exec(ctx, "UPDATE bag_requests SET handled = TRUE WHERE id = $1", id)
 	if err != nil {
@@ -366,7 +349,6 @@ func MarkBagRequestHandled(ctx context.Context, id int) (int64, error) {
 	return res.RowsAffected(), nil
 }
 
-// ResetToken resets a token for the next player
 func ResetToken(ctx context.Context, tokenID string) (int64, error) {
 	result, err := database.DB.Exec(ctx,
 		`UPDATE upload_tokens 
@@ -384,7 +366,6 @@ func ResetToken(ctx context.Context, tokenID string) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-// DeactivateToken deactivates a token
 func DeactivateToken(ctx context.Context, tokenID string) (int64, error) {
 	result, err := database.DB.Exec(ctx,
 		"UPDATE upload_tokens SET is_active = false WHERE id = $1",
@@ -395,7 +376,6 @@ func DeactivateToken(ctx context.Context, tokenID string) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-// AssignTokenToPlayer assigns a token to a specific player
 func AssignTokenToPlayer(ctx context.Context, tokenID, playerName string) (int64, error) {
 	result, err := database.DB.Exec(ctx,
 		`UPDATE upload_tokens 
@@ -410,7 +390,6 @@ func AssignTokenToPlayer(ctx context.Context, tokenID, playerName string) (int64
 	return result.RowsAffected(), nil
 }
 
-// CreateToken creates a new token/bag
 func CreateToken(ctx context.Context, token, bagName string, maxUploads int) (int, error) {
 	var tokenID int
 	err := database.DB.QueryRow(ctx,
@@ -420,7 +399,6 @@ func CreateToken(ctx context.Context, token, bagName string, maxUploads int) (in
 	return tokenID, err
 }
 
-// GetTokenByID retrieves a token and bag name by ID
 func GetTokenByID(ctx context.Context, tokenID string) (token, bagName string, err error) {
 	err = database.DB.QueryRow(ctx,
 		"SELECT token, COALESCE(bag_name, '') FROM upload_tokens WHERE id = $1",
@@ -428,7 +406,6 @@ func GetTokenByID(ctx context.Context, tokenID string) (token, bagName string, e
 	return token, bagName, err
 }
 
-// UpdateTokenQuota updates the max_uploads quota for a token
 func UpdateTokenQuota(ctx context.Context, tokenID string, maxUploads int) (int64, error) {
 	result, err := database.DB.Exec(ctx,
 		"UPDATE upload_tokens SET max_uploads = $1 WHERE id = $2",

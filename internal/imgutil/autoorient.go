@@ -13,7 +13,6 @@ import (
 // could otherwise exhaust the server's memory. 64 megapixels covers current phone cameras.
 const MaxPixels = 64_000_000
 
-// ErrTooLarge is returned for images with more than MaxPixels pixels
 var ErrTooLarge = errors.New("image dimensions too large")
 
 // DecodeAutoOriented decodes an image from r and applies EXIF-based auto-orientation.

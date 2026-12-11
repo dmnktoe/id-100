@@ -3,7 +3,6 @@
 set -e
 
 MEILI_URL="${MEILI_URL:-http://meilisearch:7700}"
-# Den Master Key aus der Umgebungsvariable nehmen
 AUTH_HEADER="Authorization: Bearer ${MEILI_MASTER_KEY}"
 INDEX_NAME="cities"
 GEONAMES_FILE="/tmp/DE.txt"
@@ -36,25 +35,21 @@ done
 
 echo "Creating index and configuring..."
 
-# Create index
 curl -X POST "$MEILI_URL/indexes" \
   -H "Content-Type: application/json" \
   -H "$AUTH_HEADER" \
   --data-binary "{\"uid\": \"$INDEX_NAME\", \"primaryKey\": \"id\"}" || true
 
-# Searchable attributes
 curl -X PUT "$MEILI_URL/indexes/$INDEX_NAME/settings/searchable-attributes" \
   -H "Content-Type: application/json" \
   -H "$AUTH_HEADER" \
   --data-binary '["name"]'
 
-# Ranking rules
 curl -X PUT "$MEILI_URL/indexes/$INDEX_NAME/settings/ranking-rules" \
   -H "Content-Type: application/json" \
   -H "$AUTH_HEADER" \
   --data-binary '["words","typo","proximity","attribute","sort","exactness","population:desc"]'
 
-# Typo tolerance
 curl -X PATCH "$MEILI_URL/indexes/$INDEX_NAME/settings/typo-tolerance" \
   -H "Content-Type: application/json" \
   -H "$AUTH_HEADER" \
@@ -62,7 +57,6 @@ curl -X PATCH "$MEILI_URL/indexes/$INDEX_NAME/settings/typo-tolerance" \
 
 echo "Importing cities to Meilisearch..."
 
-# Import documents
 curl -X POST "$MEILI_URL/indexes/$INDEX_NAME/documents" \
   -H "Content-Type: application/json" \
   -H "$AUTH_HEADER" \
@@ -73,5 +67,4 @@ echo "Import complete!"
 echo "Test query result:"
 curl -s -H "$AUTH_HEADER" "$MEILI_URL/indexes/$INDEX_NAME/search?q=Berlin&limit=1"
 
-# Cleanup
 rm -f /tmp/cities.json /tmp/DE.txt /tmp/DE.zip

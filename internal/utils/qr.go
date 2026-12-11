@@ -7,15 +7,12 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 )
 
-// GenerateQRCodeSVG generates a simple SVG QR code with label
 func GenerateQRCodeSVG(url, label string) (string, error) {
-	// Generate QR code
 	qr, err := qrcode.New(url, qrcode.High)
 	if err != nil {
 		return "", err
 	}
 
-	// Get bitmap
 	bitmap := qr.Bitmap()
 	size := len(bitmap)
 	scale := 10 // pixels per module
@@ -40,7 +37,6 @@ func GenerateQRCodeSVG(url, label string) (string, error) {
 		svgWidth/2, svgHeight-20,
 		padding, padding+40)
 
-	// Draw QR modules
 	for y := 0; y < size; y++ {
 		for x := 0; x < size; x++ {
 			if bitmap[y][x] {

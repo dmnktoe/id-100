@@ -1,7 +1,3 @@
-/**
- * Name entry form: city autocomplete backed by Meilisearch and validation of the form
- */
-
 import { Meilisearch } from "meilisearch";
 import { logger } from "./logger";
 
@@ -76,9 +72,6 @@ function setCityState(input: HTMLInputElement, state: CityState): void {
   if (cityIsValid(input)) showFieldError("playerCityError", "");
 }
 
-/**
- * Initialize city autocomplete functionality
- */
 export function initCityAutocomplete(): void {
   const input = document.getElementById("playerCity") as HTMLInputElement | null;
   if (!input) {
@@ -238,10 +231,7 @@ function showFieldError(id: string, message: string): void {
   box.hidden = message === "";
 }
 
-/**
- * Initialize form validation for name entry page.
- * The button stays enabled: on submit every missing entry is named next to its field.
- */
+/** The button stays enabled: on submit every missing entry is named next to its field. */
 export function initFormValidation(): void {
   const form = document.getElementById("nameForm") as HTMLFormElement | null;
   const nameInput = document.getElementById("playerName") as HTMLInputElement | null;

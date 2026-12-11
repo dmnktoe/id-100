@@ -55,7 +55,6 @@ func TestInitSessionStore(t *testing.T) {
 }
 
 func TestInitSessionStoreSecureFlag(t *testing.T) {
-	// Test that Secure flag is correctly set based on environment
 	InitSessionStore("test-secret", false)
 	if Store.Options.Secure {
 		t.Error("In development, Secure should be false")

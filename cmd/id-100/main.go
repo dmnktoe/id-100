@@ -36,9 +36,8 @@ func main() {
 }
 
 // run starts the server and returns once it has shut down, so the deferred cleanup
-// (Sentry flush, database pool) also runs on SIGTERM.
+// (flushing error reports, closing the database pool) also runs on SIGTERM.
 func run() error {
-	// Load configuration (validates and caches config values)
 	cfg := config.Load()
 
 	if err := logger.Init(logger.Options{
@@ -50,11 +49,9 @@ func run() error {
 	}
 	defer logger.Flush()
 
-	// Initialize database
 	database.Init()
 	defer database.Close()
 
-	// Initialize session store
 	appMiddleware.InitSessionStore(cfg.SessionSecret, cfg.IsProduction)
 
 	e := echo.New()
@@ -62,7 +59,6 @@ func run() error {
 	e.Use(appMiddleware.RequestLogger())
 	e.Use(middleware.Recover())
 
-	// Security headers
 	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			c.Response().Header().Set("X-Content-Type-Options", "nosniff")
@@ -76,11 +72,9 @@ func run() error {
 		e.Use(logger.Middleware())
 	}
 
-	// Load and set up templates
 	t := templates.New(cfg)
 	e.Renderer = t
 
-	// Register routes
 	handlers.RegisterRoutes(e, cfg.BaseURL)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -96,7 +90,6 @@ func run() error {
 		},
 	}
 
-	// Log app version
 	log.Printf("Starting server on port %s (version=%s)", cfg.Port, version.Version)
 	return server.Start(ctx, e)
 }

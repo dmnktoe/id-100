@@ -19,14 +19,12 @@ import (
 // emptyImage is a transparent placeholder with the aspect ratio of the cards
 const emptyImage template.URL = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'/>"
 
-// Renderer is the template renderer for Echo
 type Renderer struct {
 	templates *template.Template
 	minifier  *minify.M
 	config    *config.Config
 }
 
-// Render renders a template with data
 func (t *Renderer) Render(c *echo.Context, w io.Writer, name string, data any) error {
 	if m, ok := data.(map[string]interface{}); ok {
 		if ct, ok := m["ContentTemplate"].(string); ok && ct != "" {
@@ -38,40 +36,32 @@ func (t *Renderer) Render(c *echo.Context, w io.Writer, name string, data any) e
 		}
 	}
 
-	// Execute template to buffer first
 	var buf bytes.Buffer
 	if err := t.templates.ExecuteTemplate(&buf, name, data); err != nil {
 		return err
 	}
 
-	// Minify HTML only in production
 	if t.config.IsProduction {
 		return t.minifier.Minify("text/html", w, &buf)
 	}
 
-	// In development, write unminified HTML
 	_, err := w.Write(buf.Bytes())
 	return err
 }
 
-// New loads all templates and returns a new Renderer
 func New(cfg *config.Config) *Renderer {
 	return Load(cfg)
 }
 
-// Load loads all templates from the web/templates directory
 func Load(cfg *config.Config) *Renderer {
-	// Initialize minifier
 	m := minify.New()
 	m.AddFunc("text/html", html.Minify)
 
-	// Load all template files from various directories
 	files, err := filepath.Glob("web/templates/*.html")
 	if err != nil {
 		log.Fatalf("failed to glob web/templates/*.html: %v", err)
 	}
 
-	// Load templates from subdirectories
 	adminFiles, _ := filepath.Glob("web/templates/admin/*.html")
 	errorFiles, _ := filepath.Glob("web/templates/errors/*.html")
 	appFiles, _ := filepath.Glob("web/templates/app/*.html")
@@ -82,7 +72,6 @@ func Load(cfg *config.Config) *Renderer {
 	files = append(files, appFiles...)
 	files = append(files, compFiles...)
 
-	// Check if we found any template files
 	if len(files) == 0 {
 		log.Fatalf("no template files found. Current directory might be wrong. Looking for: web/templates/*.html")
 	}
