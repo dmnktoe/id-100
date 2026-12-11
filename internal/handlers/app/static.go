@@ -16,7 +16,7 @@ func RulesHandler(c *echo.Context) error {
 	stats := utils.GetFooterStats()
 
 	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("leitfaden")
 
@@ -35,7 +35,7 @@ func ImpressumHandler(c *echo.Context) error {
 	stats := utils.GetFooterStats()
 
 	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("impressum")
 
@@ -54,7 +54,7 @@ func DatenschutzHandler(c *echo.Context) error {
 	stats := utils.GetFooterStats()
 
 	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("datenschutz")
 

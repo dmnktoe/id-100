@@ -3,13 +3,11 @@ package seo
 import (
 	"encoding/xml"
 	"fmt"
-	"time"
 )
 
 // URL represents a single URL entry in the sitemap
 type URL struct {
 	Loc        string  `xml:"loc"`
-	LastMod    string  `xml:"lastmod,omitempty"`
 	ChangeFreq string  `xml:"changefreq,omitempty"`
 	Priority   float64 `xml:"priority,omitempty"`
 }
@@ -29,8 +27,6 @@ func GenerateSitemap(baseURL string, idNumbers []int) ([]byte, error) {
 		URLs:  []URL{},
 	}
 
-	currentDate := time.Now().Format("2006-01-02")
-
 	// Add static pages
 	for _, pageName := range config.GetStaticPages() {
 		page := config.Pages[pageName]
@@ -41,7 +37,6 @@ func GenerateSitemap(baseURL string, idNumbers []int) ([]byte, error) {
 
 		urlSet.URLs = append(urlSet.URLs, URL{
 			Loc:        baseURL + page.Path,
-			LastMod:    currentDate,
 			ChangeFreq: "weekly",
 			Priority:   priority,
 		})
@@ -51,7 +46,6 @@ func GenerateSitemap(baseURL string, idNumbers []int) ([]byte, error) {
 	for _, idNumber := range idNumbers {
 		urlSet.URLs = append(urlSet.URLs, URL{
 			Loc:        fmt.Sprintf("%s/id/%d", baseURL, idNumber),
-			LastMod:    currentDate,
 			ChangeFreq: "monthly",
 			Priority:   0.6,
 		})

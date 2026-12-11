@@ -1,11 +1,16 @@
 package seo
 
+// SiteName is the name of the site in Open Graph tags and structured data
+const SiteName = "Innenstadt ID-100"
+
 // PageConfig holds SEO configuration for a single page
 type PageConfig struct {
 	Path        string
 	Title       string
 	Description string
 	Type        string // "website" or "article"
+	// NoIndex keeps a page out of search results and out of the sitemap
+	NoIndex bool
 }
 
 // Config holds all SEO configurations for the application
@@ -52,6 +57,8 @@ func GetConfig() *Config {
 				Title:       "Beweis hochladen | Innenstadt ID-100",
 				Description: "Lade deine Fotos zur urbanen Stadtrallye hoch und dokumentiere deine Wahrnehmung des Stadtraums.",
 				Type:        "website",
+				// Only reachable with the token of a bag
+				NoIndex: true,
 			},
 			"request_bag": {
 				Path:        "/werkzeug-anfordern",
@@ -63,7 +70,7 @@ func GetConfig() *Config {
 	}
 }
 
-// GetStaticPages returns a list of all static page keys for sitemap generation
+// GetStaticPages returns the keys of all indexable static pages for sitemap generation
 func (c *Config) GetStaticPages() []string {
-	return []string{"home", "leitfaden", "impressum", "datenschutz", "upload", "request_bag"}
+	return []string{"home", "leitfaden", "impressum", "datenschutz", "request_bag"}
 }

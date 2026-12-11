@@ -82,7 +82,7 @@ func UploadGetHandler(c *echo.Context) error {
 	}
 
 	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
 	seoMeta := builder.ForPage("upload")
 

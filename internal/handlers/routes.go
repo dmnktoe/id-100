@@ -29,8 +29,9 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 
 	e.GET("/api/stats", StatsHandler)
 
-	// Sitemap for SEO
+	// Sitemap and crawler rules for SEO
 	e.GET("/sitemap.xml", SitemapHandler)
+	e.GET("/robots.txt", RobotsHandler)
 
 	e.Static("/static", "web/static")
 

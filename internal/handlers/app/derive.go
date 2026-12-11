@@ -99,9 +99,9 @@ func DerivenHandler(c *echo.Context) error {
 	}
 
 	// Generate SEO metadata
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 	builder := seo.NewBuilder(baseURL)
-	seoMeta := builder.Default()
+	seoMeta := builder.ForIndex(page)
 
 	return c.Render(http.StatusOK, "layout", templates.MergeTemplateData(map[string]interface{}{
 		"Title":           seoMeta.Title,
@@ -161,6 +161,8 @@ func DeriveHandler(c *echo.Context) error {
 
 	// If requested as a partial (AJAX), return only the detail fragment
 	if c.QueryParam("partial") == "1" {
+		// The fragment is the drawer's content, not a page of its own
+		c.Response().Header().Set("X-Robots-Tag", "noindex")
 		return c.Render(http.StatusOK, "id_detail.content", map[string]interface{}{
 			"Derive":        d,
 			"Contributions": contribs,
@@ -171,11 +173,11 @@ func DeriveHandler(c *echo.Context) error {
 	}
 
 	// Generate SEO metadata for the ID detail page
-	baseURL := seo.GetBaseURLFromRequest(c.Scheme(), c.Request().Host, c.Request().Header.Get("X-Forwarded-Host"))
+	baseURL := seo.BaseURL(c.Scheme(), c.Request().Host)
 
 	// Create custom SEO metadata for this specific ID
 	builder := seo.NewBuilder(baseURL)
-	seoMeta := builder.ForID(d.Number, d.Title, d.Description, utils.EnsureFullImageURL(d.ImageUrl))
+	seoMeta := builder.ForID(d.Number, d.Description, d.ImageUrl)
 
 	return c.Render(http.StatusOK, "layout", templates.MergeTemplateData(map[string]interface{}{
 		"Title":           seoMeta.Title,
