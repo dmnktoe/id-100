@@ -14,7 +14,8 @@
     "format": "prettier --write \"src/**/*.{ts,css,js}\" \"web/templates/**/*.html\"",
     "format:check": "prettier --check \"src/**/*.{ts,css,js}\" \"web/templates/**/*.html\"",
     "typecheck": "tsc --noEmit",
-    "check": "npm run typecheck && npm run format:check"
+    "check": "npm run typecheck && npm run format:check",
+    "check:bundle": "node scripts/check-bundle.js"
   },
   "keywords": [],
   "author": "",

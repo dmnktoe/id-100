@@ -1,4 +1,4 @@
-![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/dmnktoe/id-100/go.yml?style=flat&logo=Github&labelColor=000&label=CI)
+![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/dmnktoe/id-100/ci.yml?style=flat&logo=Github&labelColor=000&label=CI)
 ![GitHub Release](https://img.shields.io/github/v/release/dmnktoe/id-100?style=flat&logo=Github&labelColor=000&label=Version)
 
 # Innenstadt ID 100 - Companion App

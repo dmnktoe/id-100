@@ -28,10 +28,10 @@ files.forEach((file) => {
   }
 });
 
-console.log("🏗️  Building assets...\n");
+console.log("Building assets...\n");
 
 // Build JS first (no CSS output expected now)
-console.log("📦 Building JS...");
+console.log("Building JS...");
 const isProduction = process.argv.includes("--production");
 const esbuildCmd = isProduction
   ? "esbuild src/main.ts --bundle --minify --sourcemap --outfile=web/static/dist/main.tmp.js"
@@ -40,7 +40,7 @@ const esbuildCmd = isProduction
 execSync(esbuildCmd, { stdio: "inherit" });
 
 // Build CSS after JS (so it won't be overwritten)
-console.log("📦 Building CSS...");
+console.log("Building CSS...");
 execSync("npx postcss src/styles.css -o web/static/dist/main.tmp.css", {
   stdio: "inherit",
 });
@@ -117,7 +117,7 @@ fs.writeFileSync(
   JSON.stringify(manifest, null, 2),
 );
 
-console.log("\n✅ Build complete!");
+console.log("\nBuild complete.");
 console.log(`   CSS: ${cssFileName}`);
 console.log(`   JS:  ${jsFileName}`);
 console.log(`   Manifest: web/static/manifest.json\n`);
