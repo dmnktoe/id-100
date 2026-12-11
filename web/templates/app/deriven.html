@@ -33,7 +33,7 @@
             <a href="/id/{{.Number}}?page={{$.CurrentPage}}{{if $.SelectedCity}}&city={{$.SelectedCity}}{{end}}" class="id-card overlay-{{.PointsTier}}">
                 <div class="card-image-box">
                     {{if .ImageUrl}}
-                        <img class="card-img lazy blur-up" data-src="{{.ImageUrl}}" data-lqip="{{.ImageLqip}}" src="{{if .ImageLqip}}{{.ImageLqip}}{{else}}data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'/>{{end}}" loading="lazy" decoding="async" alt="{{.Title}}">
+                        <img class="card-img lazy blur-up" data-src="{{.ImageUrl}}" data-lqip="{{.ImageLqip}}" src="{{placeholderSrc .ImageLqip}}" loading="lazy" decoding="async" alt="{{.Title}}">
                     {{else}}
                         <div class="no-image">Kein Bild</div>
                     {{end}}
