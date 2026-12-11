@@ -35,6 +35,9 @@ const (
 	uploadedURL = "/upload?uploaded=1"
 	// uploadFailedMessage is shown for failures the player cannot do anything about
 	uploadFailedMessage = "Der Upload ist fehlgeschlagen. Bitte versuche es erneut."
+
+	// maxImageEdge is the longest side of a stored image; larger uploads are scaled down
+	maxImageEdge = 2560
 )
 
 // UploadGetHandler displays the upload form
@@ -153,6 +156,8 @@ func UploadPostHandler(c *echo.Context) error {
 	if err != nil {
 		return uploadFailed(c, http.StatusBadRequest, "Dieses Bildformat wird nicht unterstützt. Bitte lade ein JPG oder PNG hoch.")
 	}
+	img = imgutil.FitWithin(img, maxImageEdge)
+
 	var buf bytes.Buffer
 	if err := webp.Encode(&buf, img, &webp.Options{Lossless: false, Quality: 75}); err != nil {
 		logger.Error(ctx, "encode image as WebP", err)

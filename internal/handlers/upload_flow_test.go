@@ -21,6 +21,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/chai2010/webp"
 	"github.com/labstack/echo/v5"
 
 	"id-100/internal/config"
@@ -58,7 +59,7 @@ func TestMain(m *testing.M) {
 		log.Fatalf("chdir to repository root: %v", err)
 	}
 
-	storage = &fakeS3{objects: map[string]bool{}}
+	storage = &fakeS3{objects: map[string][]byte{}}
 	s3Server := httptest.NewServer(storage)
 
 	os.Setenv("DATABASE_URL", dsn)
@@ -86,22 +87,22 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// fakeS3 records which object keys exist
+// fakeS3 keeps the objects that were stored
 type fakeS3 struct {
 	mu      sync.Mutex
-	objects map[string]bool
+	objects map[string][]byte
 	puts    int
 }
 
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, "/"+testBucket+"/")
-	io.Copy(io.Discard, r.Body)
+	body, _ := io.ReadAll(r.Body)
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch r.Method {
 	case http.MethodPut:
-		f.objects[key] = true
+		f.objects[key] = body
 		f.puts++
 		w.Header().Set("ETag", `"test"`)
 		w.WriteHeader(http.StatusOK)
@@ -114,6 +115,13 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeS3) has(key string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.objects[key]
+	return ok
+}
+
+func (f *fakeS3) object(key string) []byte {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.objects[key]
@@ -334,6 +342,15 @@ func testPNG(t *testing.T) []byte {
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func plainPNG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
 		t.Fatalf("encode png: %v", err)
 	}
 	return buf.Bytes()
@@ -665,6 +682,30 @@ func TestUploadAndDelete(t *testing.T) {
 
 	if storage.putCount() == putsBefore {
 		t.Error("no image reached storage")
+	}
+}
+
+func TestLargePhotosAreStoredScaledDown(t *testing.T) {
+	bg := newBag(t, 10)
+	b := newBrowser(t)
+	b.register(bg, "Ada", "Kassel")
+
+	if res := b.upload(7, plainPNG(t, 4000, 3000)); res.status != http.StatusSeeOther {
+		t.Fatalf("upload: status %d\n%s", res.status, res.body)
+	}
+
+	var imageURL string
+	err := database.DB.QueryRow(context.Background(),
+		"SELECT image_url FROM contributions WHERE id = $1", bg.contributionIDs(t)[0]).Scan(&imageURL)
+	if err != nil {
+		t.Fatalf("read contribution: %v", err)
+	}
+	stored, err := webp.DecodeConfig(bytes.NewReader(storage.object(imageURL)))
+	if err != nil {
+		t.Fatalf("decode stored image: %v", err)
+	}
+	if stored.Width != 2560 || stored.Height != 1920 {
+		t.Errorf("stored image is %dx%d, want 2560x1920", stored.Width, stored.Height)
 	}
 }
 
