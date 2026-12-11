@@ -72,6 +72,7 @@ describe("name entry form", () => {
     search.mockReset();
     search.mockImplementation(async (query: string) => hitsFor(query));
     vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
 
     resetState();
     initCityAutocomplete();
@@ -176,7 +177,7 @@ describe("name entry form", () => {
     expect(submit().defaultPrevented).toBe(false);
   });
 
-  it("should accept a place the search does not know", async () => {
+  it("should refuse a place the search does not know", async () => {
     nameInput.value = "Max Mustermann";
     privacyCheckbox.checked = true;
     await typeCity("Kleinkleckersdorf");
@@ -184,10 +185,11 @@ describe("name entry form", () => {
     expect((document.getElementById("playerCityHint") as HTMLElement).textContent).toContain(
       "Kein passender Ort"
     );
-    expect(submit().defaultPrevented).toBe(false);
+    expect(submit().defaultPrevented).toBe(true);
+    expect(errorText("playerCityError")).toContain("Diesen Ort kennen wir nicht");
   });
 
-  it("should accept a typed city when the search cannot be reached", async () => {
+  it("should not accept a typed city while the search cannot be reached", async () => {
     search.mockRejectedValue(new Error("network down"));
     nameInput.value = "Max Mustermann";
     privacyCheckbox.checked = true;
@@ -197,6 +199,19 @@ describe("name entry form", () => {
       "nicht erreichbar"
     );
     expect(dropdown().style.display).toBe("none");
+    expect(submit().defaultPrevented).toBe(true);
+    expect(errorText("playerCityError")).toContain("nicht erreichbar");
+  });
+
+  it("should accept the city again once the search is back", async () => {
+    search.mockRejectedValueOnce(new Error("network down"));
+    nameInput.value = "Max Mustermann";
+    privacyCheckbox.checked = true;
+    await typeCity("Hamb");
+    expect(submit().defaultPrevented).toBe(true);
+
+    await typeCity("Hamburg");
+
     expect(submit().defaultPrevented).toBe(false);
   });
 

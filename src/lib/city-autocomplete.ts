@@ -6,11 +6,11 @@ interface CityHit {
 }
 
 /**
- * How the current text of the city field came about.
+ * How the current text of the city field came about. Only a city from the list is accepted.
  * - typing: the player is still writing, a suggestion has to be picked
  * - selected: the text is one of the suggested cities
- * - no-match: the search knows no such place, the text is accepted as written
- * - unavailable: the search cannot be reached, the text is accepted as written
+ * - no-match: the search knows no such place
+ * - unavailable: the search cannot be reached
  */
 type CityState = "typing" | "selected" | "no-match" | "unavailable";
 
@@ -21,8 +21,15 @@ const SEARCH_DELAY_MS = 300;
 const HINTS: Record<CityState, string> = {
   typing: "Beginne zu tippen und wähle deinen Ort aus der Liste.",
   selected: "Beginne zu tippen und wähle deinen Ort aus der Liste.",
-  "no-match": "Kein passender Ort gefunden. Deine Eingabe wird so übernommen.",
-  unavailable: "Die Ortssuche ist gerade nicht erreichbar. Trage deinen Ort bitte von Hand ein.",
+  "no-match":
+    "Kein passender Ort gefunden. Prüfe die Schreibweise oder nimm den nächstgrößeren Ort.",
+  unavailable: "Die Ortssuche ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.",
+};
+
+const SUBMIT_ERRORS: Record<Exclude<CityState, "selected">, string> = {
+  typing: "Bitte wähle deinen Ort aus der Liste.",
+  "no-match": "Diesen Ort kennen wir nicht. Bitte wähle einen Ort aus der Liste.",
+  unavailable: "Die Ortssuche ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal.",
 };
 
 let client: Meilisearch | null = null;
@@ -57,10 +64,10 @@ function searchClient(): Meilisearch {
   return client;
 }
 
-function cityIsValid(input: HTMLInputElement): boolean {
-  if (cityState === "selected") return true;
-  if (cityState === "typing") return false;
-  return input.value.trim().length >= MIN_CITY_LENGTH;
+function cityError(input: HTMLInputElement): string {
+  if (cityState === "selected") return "";
+  if (!input.value.trim()) return "Bitte gib deinen Ort ein.";
+  return SUBMIT_ERRORS[cityState];
 }
 
 function setCityState(input: HTMLInputElement, state: CityState): void {
@@ -69,7 +76,7 @@ function setCityState(input: HTMLInputElement, state: CityState): void {
 
   const hint = document.getElementById("playerCityHint");
   if (hint) hint.textContent = HINTS[state];
-  if (cityIsValid(input)) showFieldError("playerCityError", "");
+  if (state === "selected") showFieldError("playerCityError", "");
 }
 
 export function initCityAutocomplete(): void {
@@ -138,7 +145,6 @@ async function searchCities(
   } catch (error) {
     logger.warn("search cities", error);
     if (sequence !== searchSequence) return;
-    // Without the search nobody could pick a city, so the name form must not depend on it
     searchFailed = true;
     suggestions = [];
     setCityState(input, "unavailable");
@@ -260,11 +266,9 @@ export function initFormValidation(): void {
         `Bitte gib deinen Namen ein (mindestens ${MIN_NAME_LENGTH} Zeichen).`,
       ]);
     }
-    if (cityInput && !cityIsValid(cityInput)) {
-      const message = cityInput.value.trim()
-        ? "Bitte wähle deinen Ort aus der Liste."
-        : "Bitte gib deinen Ort ein.";
-      problems.push([cityInput, "playerCityError", message]);
+    const cityProblem = cityInput ? cityError(cityInput) : "";
+    if (cityInput && cityProblem) {
+      problems.push([cityInput, "playerCityError", cityProblem]);
     }
     if (!privacyCheckbox.checked) {
       problems.push([privacyCheckbox, "privacyError", "Bitte bestätige die Datenschutzerklärung."]);
