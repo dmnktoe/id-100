@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"fmt"
 	"mime"
 	"net/http"
@@ -18,7 +17,7 @@ func AdminDownloadQRHandler(c *echo.Context, baseURL string) error {
 	tokenID := c.Param("id")
 
 	// Get token from database
-	token, bagName, err := repository.GetTokenByID(context.Background(), tokenID)
+	token, bagName, err := repository.GetTokenByID(c.Request().Context(), tokenID)
 	if err != nil {
 		return c.String(http.StatusNotFound, "Token not found")
 	}
@@ -35,7 +34,10 @@ func AdminDownloadQRHandler(c *echo.Context, baseURL string) error {
 	switch format {
 	case "svg":
 		// Generate SVG QR code using custom SVG generation
-		svg := utils.GenerateQRCodeSVG(uploadURL, bagName)
+		svg, err := utils.GenerateQRCodeSVG(uploadURL, bagName)
+		if err != nil {
+			return c.String(http.StatusInternalServerError, "QR generation failed")
+		}
 		c.Response().Header().Set("Content-Type", "image/svg+xml")
 		// Use mime.FormatMediaType to safely encode filename
 		filename := fmt.Sprintf("qr_%s.svg", utils.SanitizeFilename(bagName))

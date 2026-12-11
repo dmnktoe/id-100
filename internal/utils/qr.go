@@ -8,9 +8,12 @@ import (
 )
 
 // GenerateQRCodeSVG generates a simple SVG QR code with label
-func GenerateQRCodeSVG(url, label string) string {
+func GenerateQRCodeSVG(url, label string) (string, error) {
 	// Generate QR code
-	qr, _ := qrcode.New(url, qrcode.High)
+	qr, err := qrcode.New(url, qrcode.High)
+	if err != nil {
+		return "", err
+	}
 
 	// Get bitmap
 	bitmap := qr.Bitmap()
@@ -52,5 +55,5 @@ func GenerateQRCodeSVG(url, label string) string {
 	</g>
 </svg>`
 
-	return svg
+	return svg, nil
 }

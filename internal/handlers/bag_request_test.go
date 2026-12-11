@@ -69,3 +69,31 @@ func TestBagRequest(t *testing.T) {
 		t.Errorf("oversized request: status %d, want 413", status)
 	}
 }
+
+func TestAdminShowsTheTotalOfAllBagRequests(t *testing.T) {
+	ctx := context.Background()
+	open := fmt.Sprintf("offen-%d@beispiel.de", time.Now().UnixNano())
+	handled := fmt.Sprintf("erledigt-%d@beispiel.de", time.Now().UnixNano())
+	t.Cleanup(func() {
+		database.DB.Exec(ctx, "DELETE FROM bag_requests WHERE email IN ($1, $2)", open, handled)
+	})
+	if _, err := database.DB.Exec(ctx,
+		"INSERT INTO bag_requests (email, handled) VALUES ($1, FALSE), ($2, TRUE)", open, handled); err != nil {
+		t.Fatalf("insert requests: %v", err)
+	}
+	var total int
+	if err := database.DB.QueryRow(ctx, "SELECT COUNT(*) FROM bag_requests").Scan(&total); err != nil {
+		t.Fatalf("count requests: %v", err)
+	}
+
+	// The list is filtered to the open requests; "Alle" still names the total
+	req, _ := http.NewRequest(http.MethodGet, appServer.URL+"/admin?tab=requests&bag_status=open", nil)
+	req.SetBasicAuth(testAdminUser, testAdminPass)
+	res := newBrowser(t).do(req)
+	if res.status != http.StatusOK {
+		t.Fatalf("admin dashboard: status %d", res.status)
+	}
+	if want := fmt.Sprintf("Alle (%d)", total); !strings.Contains(res.body, want) {
+		t.Errorf("admin dashboard does not show %q", want)
+	}
+}

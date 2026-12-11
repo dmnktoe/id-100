@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"log"
 
 	"github.com/jackc/pgx/v5"
 
@@ -24,9 +23,10 @@ func GetDistinctCities(ctx context.Context) ([]string, error) {
 	var cities []string
 	for rows.Next() {
 		var city string
-		if err := rows.Scan(&city); err == nil {
-			cities = append(cities, city)
+		if err := rows.Scan(&city); err != nil {
+			return nil, err
 		}
+		cities = append(cities, city)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -154,8 +154,7 @@ func GetDeriveContributions(ctx context.Context, deriveID int, cityFilter string
 	for rows.Next() {
 		var ct models.Contribution
 		if err := rows.Scan(&ct.ImageUrl, &ct.ImageLqip, &ct.UserName, &ct.UserCity, &ct.UserComment, &ct.CreatedAt); err != nil {
-			log.Printf("Error scanning contribution row: %v", err)
-			continue
+			return nil, err
 		}
 		contribs = append(contribs, ct)
 	}
@@ -214,7 +213,7 @@ func GetSessionUploads(ctx context.Context, tokenID, sessionNumber int) ([]map[s
 		var imageUrl string
 		var imageLqip string
 		if err := uRows.Scan(&id, &deriveNumber, &imageUrl, &imageLqip); err != nil {
-			continue
+			return nil, err
 		}
 		sessionContribs = append(sessionContribs, map[string]interface{}{
 			"id":         id,
@@ -269,7 +268,7 @@ func GetAllTokens(ctx context.Context) ([]models.TokenInfo, error) {
 		var t models.TokenInfo
 		if err := rows.Scan(&t.ID, &t.Token, &t.BagName, &t.CurrentPlayer, &t.CurrentPlayerCity, &t.IsActive,
 			&t.MaxUploads, &t.TotalUploads, &t.TotalSessions, &t.SessionStartedAt, &t.CreatedAt); err != nil {
-			continue
+			return nil, err
 		}
 		t.Remaining = t.MaxUploads - t.TotalUploads
 		tokens = append(tokens, t)
@@ -299,7 +298,7 @@ func GetRecentContributions(ctx context.Context, limit int) ([]models.RecentCont
 	for contribRows.Next() {
 		var rc models.RecentContrib
 		if err := contribRows.Scan(&rc.ID, &rc.ImageUrl, &rc.PlayerName, &rc.DeriveNumber); err != nil {
-			continue
+			return nil, err
 		}
 		recentContribs = append(recentContribs, rc)
 	}
@@ -346,9 +345,10 @@ func GetBagRequests(ctx context.Context, status string, limit int) ([]models.Bag
 	var bagRequests []models.BagRequest
 	for reqRows.Next() {
 		var br models.BagRequest
-		if err := reqRows.Scan(&br.ID, &br.Email, &br.CreatedAt, &br.Handled); err == nil {
-			bagRequests = append(bagRequests, br)
+		if err := reqRows.Scan(&br.ID, &br.Email, &br.CreatedAt, &br.Handled); err != nil {
+			return nil, err
 		}
+		bagRequests = append(bagRequests, br)
 	}
 	if err := reqRows.Err(); err != nil {
 		return nil, err

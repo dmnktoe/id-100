@@ -30,7 +30,10 @@ func TestGenerateQRCodeSVG(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svg := GenerateQRCodeSVG(tt.url, tt.label)
+			svg, err := GenerateQRCodeSVG(tt.url, tt.label)
+			if err != nil {
+				t.Fatalf("GenerateQRCodeSVG: %v", err)
+			}
 
 			// Check that it's a valid SVG
 			if !strings.HasPrefix(svg, "<?xml") {
@@ -69,7 +72,10 @@ func TestGenerateQRCodeSVG(t *testing.T) {
 func TestGenerateQRCodeSVGXSSProtection(t *testing.T) {
 	// Test that HTML special characters are properly escaped
 	dangerousLabel := `<script>alert("xss")</script>`
-	svg := GenerateQRCodeSVG("https://example.com", dangerousLabel)
+	svg, err := GenerateQRCodeSVG("https://example.com", dangerousLabel)
+	if err != nil {
+		t.Fatalf("GenerateQRCodeSVG: %v", err)
+	}
 
 	// The label should be escaped
 	if strings.Contains(svg, "<script>") {
@@ -83,7 +89,10 @@ func TestGenerateQRCodeSVGXSSProtection(t *testing.T) {
 }
 
 func TestGenerateQRCodeSVGDimensions(t *testing.T) {
-	svg := GenerateQRCodeSVG("https://example.com", "Test")
+	svg, err := GenerateQRCodeSVG("https://example.com", "Test")
+	if err != nil {
+		t.Fatalf("GenerateQRCodeSVG: %v", err)
+	}
 
 	// Check that width and height are specified
 	if !strings.Contains(svg, "width=") {
@@ -96,5 +105,12 @@ func TestGenerateQRCodeSVGDimensions(t *testing.T) {
 
 	if !strings.Contains(svg, "viewBox=") {
 		t.Error("SVG should have viewBox attribute")
+	}
+}
+
+func TestGenerateQRCodeSVGReportsContentThatDoesNotFit(t *testing.T) {
+	// More data than the largest QR code holds
+	if _, err := GenerateQRCodeSVG("https://example.com/"+strings.Repeat("a", 4000), "Test"); err == nil {
+		t.Error("GenerateQRCodeSVG should return an error for content that does not fit")
 	}
 }
