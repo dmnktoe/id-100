@@ -3,8 +3,10 @@ package logger
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -62,6 +64,35 @@ func TestErrorWritesALogLineAndReportsTheError(t *testing.T) {
 	last := event.Exception[len(event.Exception)-1]
 	if last.Value != "store image: connection refused" {
 		t.Errorf("exception value = %q", last.Value)
+	}
+}
+
+// The bag token is a bearer credential: it must stay out of what is sent to Sentry, both as
+// the QR code's query parameter and inside the session cookie.
+func TestReportedRequestsCarryNoBagToken(t *testing.T) {
+	captureLog(t)
+	ctx, transport := contextWithTransport(t)
+	req := httptest.NewRequest("GET", "/upload?token=qr-secret&number=7", nil)
+	req.Header.Set("Cookie", "id-100-session=cookie-secret")
+	sentry.GetHubFromContext(ctx).Scope().SetRequest(req)
+
+	Error(ctx, "validate token", errors.New("connection refused"))
+
+	events := transport.Events()
+	if len(events) != 1 {
+		t.Fatalf("reported %d events, want 1", len(events))
+	}
+	payload, err := json.Marshal(events[0])
+	if err != nil {
+		t.Fatalf("marshal event: %v", err)
+	}
+	for _, secret := range []string{"qr-secret", "cookie-secret"} {
+		if strings.Contains(string(payload), secret) {
+			t.Errorf("event contains %q:\n%s", secret, payload)
+		}
+	}
+	if !strings.Contains(string(payload), "number=7") {
+		t.Errorf("event lost the harmless query parameter:\n%s", payload)
 	}
 }
 

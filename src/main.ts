@@ -3,7 +3,7 @@
  * Initializes all modules when the DOM is ready
  */
 
-import { initSentry } from "./lib/sentry";
+import { initLogger } from "./lib/logger";
 import { initCookieConsent } from "./lib/cookie-consent";
 import { initBrandAnimation } from "./lib/brand-animation";
 import { initDrawer } from "./lib/drawer";
@@ -17,7 +17,7 @@ import { initProductSlideshow } from "./lib/product-slideshow";
 // Initialize all modules when DOM is ready
 (() => {
   // Initialize monitoring first to catch early errors
-  initSentry();
+  initLogger();
 
   // Cookie consent & analytics
   initCookieConsent();

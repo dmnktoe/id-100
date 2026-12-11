@@ -3,6 +3,7 @@
  * Handles token management, bag requests, and contribution management
  */
 
+import { logger } from "./logger";
 import { getErrorMessage, readJson } from "./utils";
 
 interface AdminResult {
@@ -255,7 +256,7 @@ function initBagRequestFilter(): void {
         history.pushState(null, "", href);
       })
       .catch((err) => {
-        console.error(err);
+        logger.warn("load admin section in place", err, { href });
         window.location.href = href;
       });
   });

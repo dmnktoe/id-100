@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2020",
     "module": "ESNext",
-    "lib": ["ES2020", "DOM"],
+    "lib": ["ES2020", "ES2022.Error", "DOM"],
     "moduleResolution": "bundler",
     // TypeScript 7 no longer auto-includes every @types package, and the test
     // suite relies on Node globals (`global`), so request them explicitly.

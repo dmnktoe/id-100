@@ -3,6 +3,7 @@
  */
 
 import { Meilisearch } from "meilisearch";
+import { logger } from "./logger";
 
 interface CityHit {
   name: string;
@@ -142,7 +143,7 @@ async function searchCities(
       .search<CityHit>(query, { limit: 10, attributesToRetrieve: ["name"] });
     names = [...new Set(result.hits.map((hit) => hit.name).filter(Boolean))];
   } catch (error) {
-    console.error("[CityAutocomplete] Error fetching cities:", error);
+    logger.warn("search cities", error);
     if (sequence !== searchSequence) return;
     // Without the search nobody could pick a city, so the name form must not depend on it
     searchFailed = true;

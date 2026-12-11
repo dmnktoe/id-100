@@ -3,6 +3,7 @@
  * keeping the URL (page/city filters) in sync for deep-linking and back/forward.
  */
 
+import { logger } from "./logger";
 import { initLazyImages } from "./lazy-images";
 import {
   buildHistoryUrl,
@@ -109,7 +110,7 @@ class DrawerController {
     try {
       initLazyImages(this.panel, this.panel);
     } catch (e) {
-      console.warn("initLazyImages failed", e);
+      logger.warn("load drawer images", e);
     }
   }
 
@@ -178,7 +179,7 @@ export function initDrawer(): void {
     if (!target) return;
     e.preventDefault();
     openTarget(target, true, card).catch((err) => {
-      console.error(err);
+      logger.warn("open drawer", err, { url: buildHistoryUrl(target) });
       window.location.href = buildHistoryUrl(target);
     });
   });
@@ -195,7 +196,7 @@ export function initDrawer(): void {
     fetchPartial(url)
       .then((html) => drawer.open(html, null, false, link))
       .catch((err) => {
-        console.error(err);
+        logger.warn("open drawer link", err, { href });
         window.location.href = href;
       });
   });
@@ -209,6 +210,6 @@ export function initDrawer(): void {
     }
     // only hijack navigation when there is a grid to drawer over
     if (!drawer.isOpen && !document.querySelector(".id-grid")) return;
-    openTarget(target, false).catch((err) => console.error(err));
+    openTarget(target, false).catch((err) => logger.error("restore drawer from history", err));
   });
 }
