@@ -3,7 +3,24 @@
  * Handles file upload, drag & drop, preview, and session management
  */
 
-import { getErrorMessage } from "./utils";
+import { getErrorMessage, readJson } from "./utils";
+
+interface ApiResult {
+  message: string;
+  error: string;
+}
+
+/**
+ * Show why a request of the upload page failed.
+ * A 403 means the bag session is gone (ended, reset or deactivated): the reload shows the
+ * server's page that tells the player what to do.
+ */
+function reportFailure(response: Response, data: Partial<ApiResult>): void {
+  alert("Fehler: " + (data.error || "Unbekannter Fehler"));
+  if (response.status === 403) {
+    location.reload();
+  }
+}
 
 /**
  * Initialize upload page functionality
@@ -101,7 +118,7 @@ function handleUploadState(): void {
       if (el) {
         el.value = d;
         // don't leave a disabled (already-uploaded) option selected
-        const selectedOpt = el.querySelector(`option[value="${d}"]`) as HTMLOptionElement | null;
+        const selectedOpt = Array.from(el.options).find((opt) => opt.value === d);
         if (selectedOpt && selectedOpt.disabled) {
           el.value = "";
         }
@@ -181,24 +198,14 @@ export async function deleteSessionUpload(id: number, _btn: HTMLElement): Promis
     return;
 
   try {
-    const params = new URLSearchParams(location.search);
-    const token = params.get("token") || "";
-    const response = await fetch(
-      `/upload/contributions/${id}/delete?token=${encodeURIComponent(token)}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-      }
-    );
-    const data = await response.json();
+    const response = await fetch(`/upload/contributions/${id}/delete`, { method: "POST" });
+    const data = await readJson<ApiResult>(response);
 
     if (response.ok) {
       // Reload page to update uploaded numbers and points
       location.reload();
     } else {
-      alert("Fehler: " + (data.error || "Unbekannter Fehler"));
+      reportFailure(response, data);
     }
   } catch (err) {
     alert("Fehler: " + getErrorMessage(err));
@@ -217,22 +224,15 @@ export async function endSession(): Promise<void> {
     return;
 
   try {
-    const params = new URLSearchParams(location.search);
-    const token = params.get("token") || "";
-    const response = await fetch(`/upload/end-session?token=${encodeURIComponent(token)}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
-    const data = await response.json();
+    const response = await fetch("/upload/end-session", { method: "POST" });
+    const data = await readJson<ApiResult>(response);
 
     if (response.ok) {
       alert(data.message || "Session beendet");
-      // Redirect to upload page without token to force re-entry
-      location.href = "/upload?token=" + encodeURIComponent(token);
+      // This device is done with the bag: the next player scans the QR code
+      location.href = "/";
     } else {
-      alert("Fehler: " + (data.error || "Unbekannter Fehler"));
+      reportFailure(response, data);
     }
   } catch (err) {
     alert("Fehler: " + getErrorMessage(err));

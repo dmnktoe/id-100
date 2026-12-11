@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"log"
@@ -44,6 +45,47 @@ func extractFileNameFromURL(imageURL string) (string, error) {
 	return fileName, nil
 }
 
+// newS3Client creates a client for the configured S3-compatible storage (MinIO)
+func newS3Client(ctx context.Context) (*s3.Client, error) {
+	cfg, err := config.LoadDefaultConfig(ctx,
+		config.WithRegion(os.Getenv("S3_REGION")),
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+			os.Getenv("S3_ACCESS_KEY"),
+			os.Getenv("S3_SECRET_KEY"),
+			""),
+		),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load S3 config: %w", err)
+	}
+
+	return s3.NewFromConfig(cfg, func(o *s3.Options) {
+		if endpoint := os.Getenv("S3_ENDPOINT"); endpoint != "" {
+			o.BaseEndpoint = aws.String(endpoint)
+		}
+		o.UsePathStyle = true
+	}), nil
+}
+
+// UploadToS3 stores an object under the given key in the upload bucket
+func UploadToS3(ctx context.Context, key string, body []byte, contentType string) error {
+	s3Client, err := newS3Client(ctx)
+	if err != nil {
+		return err
+	}
+
+	_, err = s3Client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(os.Getenv("S3_BUCKET")),
+		Key:         aws.String(key),
+		Body:        bytes.NewReader(body),
+		ContentType: aws.String(contentType),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to upload to S3: %w", err)
+	}
+	return nil
+}
+
 // DeleteFromS3 extracts the file key from the image URL and deletes it from S3/MinIO
 func DeleteFromS3(ctx context.Context, imageURL string) error {
 	// Extract the filename from the URL path
@@ -54,27 +96,11 @@ func DeleteFromS3(ctx context.Context, imageURL string) error {
 		return err
 	}
 
-	// Create S3 client
-	cfg, err := config.LoadDefaultConfig(ctx,
-		config.WithRegion(os.Getenv("S3_REGION")),
-		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
-			os.Getenv("S3_ACCESS_KEY"),
-			os.Getenv("S3_SECRET_KEY"),
-			""),
-		),
-	)
+	s3Client, err := newS3Client(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to load S3 config: %w", err)
+		return err
 	}
 
-	s3Client := s3.NewFromConfig(cfg, func(o *s3.Options) {
-		if endpoint := os.Getenv("S3_ENDPOINT"); endpoint != "" {
-			o.BaseEndpoint = aws.String(endpoint)
-		}
-		o.UsePathStyle = true
-	})
-
-	// Delete the object from S3
 	_, err = s3Client.DeleteObject(ctx, &s3.DeleteObjectInput{
 		Bucket: aws.String(os.Getenv("S3_BUCKET")),
 		Key:    aws.String(fileName),

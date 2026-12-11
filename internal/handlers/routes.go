@@ -4,11 +4,16 @@ import (
 	"net/http"
 
 	"github.com/labstack/echo/v5"
+	echomw "github.com/labstack/echo/v5/middleware"
 
 	"id-100/internal/handlers/admin"
 	"id-100/internal/handlers/app"
 	"id-100/internal/middleware"
 )
+
+// maxUploadBodyBytes caps the request body of an image upload. Phone photos are a few MB;
+// without a limit a single request could fill the server's memory and temp storage.
+const maxUploadBodyBytes = 32 << 20
 
 // RegisterRoutes registers all application routes
 func RegisterRoutes(e *echo.Echo, baseURL string) {
@@ -29,10 +34,11 @@ func RegisterRoutes(e *echo.Echo, baseURL string) {
 	e.GET("/", app.DerivenHandler)
 	e.GET("/id/:number", app.DeriveHandler)
 
-	// Upload routes - protected by token middleware with session support
+	// Upload routes: authenticated by the bag's upload token (QR code) or the session cookie
 	e.GET("/upload", app.UploadGetHandler, middleware.TokenWithSession)
-	e.POST("/upload", app.UploadPostHandler, middleware.TokenWithSession)
-	e.POST("/upload/set-name", app.SetPlayerNameHandler, middleware.TokenWithSession)
+	e.POST("/upload", app.UploadPostHandler,
+		echomw.BodyLimit(maxUploadBodyBytes), middleware.TokenWithSession, middleware.UploadQuota)
+	e.POST("/upload/set-name", app.SetPlayerNameHandler, middleware.TokenForNameEntry)
 	e.POST("/upload/end-session", app.EndSessionHandler, middleware.TokenWithSession)
 	e.POST("/upload/contributions/:id/delete", app.UserDeleteContributionHandler, middleware.TokenWithSession)
 

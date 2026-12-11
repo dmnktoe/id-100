@@ -7,9 +7,7 @@
       Bitte gib deinen Namen ein, um fortzufahren.
     </p>
 
-    <form action="/upload/set-name?token={{ .Token }}" method="POST" id="nameForm" novalidate>
-      <input type="hidden" name="token" value="{{ .Token }}" />
-
+    <form action="/upload/set-name" method="POST" id="nameForm" novalidate>
       <div class="form-group">
         <label for="playerName">Dein Name</label>
         <input

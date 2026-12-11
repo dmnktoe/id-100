@@ -134,7 +134,7 @@ describe("initUpload", () => {
   });
 
   it("should prefill derive number from URL parameter", () => {
-    window.location.search = "?number=42&token=abc";
+    window.location.search = "?number=42";
 
     document.body.innerHTML = `
       <div id="drop-zone">
@@ -155,7 +155,7 @@ describe("initUpload", () => {
   });
 
   it("should not prefill if option is disabled", () => {
-    window.location.search = "?number=42&token=abc";
+    window.location.search = "?number=42";
 
     document.body.innerHTML = `
       <div id="drop-zone">
@@ -176,7 +176,7 @@ describe("initUpload", () => {
   });
 
   it("should handle post-upload success state", () => {
-    window.location.search = "?uploaded=1&token=abc";
+    window.location.search = "?uploaded=1";
 
     document.body.innerHTML = `
       <div class="container upload">
@@ -243,7 +243,7 @@ describe("deleteSessionUpload", () => {
     delete (window as any).location;
     window.location = {
       ...window.location,
-      search: "?token=test123",
+      search: "",
       reload: vi.fn(),
     } as any;
   });
@@ -266,10 +266,8 @@ describe("deleteSessionUpload", () => {
     expect(window.confirm).toHaveBeenCalledWith(
       "Upload wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden."
     );
-    expect(mockFetch).toHaveBeenCalledWith("/upload/contributions/1/delete?token=test123", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    });
+    // The session cookie authenticates the request, the token never appears in a URL
+    expect(mockFetch).toHaveBeenCalledWith("/upload/contributions/1/delete", { method: "POST" });
     expect(window.location.reload).toHaveBeenCalled();
   });
 
@@ -297,6 +295,22 @@ describe("deleteSessionUpload", () => {
     await deleteSessionUpload(1, btn);
 
     expect(window.alert).toHaveBeenCalledWith("Fehler: Not authorized");
+    expect(window.location.reload).not.toHaveBeenCalled();
+  });
+
+  it("should reload to the server's page when the session is gone", async () => {
+    // The token middleware answers a rejected session with an HTML page, not JSON
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.reject(new SyntaxError("Unexpected token '<'")),
+    });
+    global.fetch = mockFetch;
+
+    await deleteSessionUpload(1, document.createElement("button"));
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Unbekannter Fehler");
+    expect(window.location.reload).toHaveBeenCalled();
   });
 
   it("should handle network error", async () => {
@@ -319,8 +333,9 @@ describe("endSession", () => {
     delete (window as any).location;
     window.location = {
       ...window.location,
-      search: "?token=test123",
+      search: "",
       href: "",
+      reload: vi.fn(),
     } as any;
   });
 
@@ -340,12 +355,9 @@ describe("endSession", () => {
     expect(window.confirm).toHaveBeenCalledWith(
       "Session wirklich beenden? Das Werkzeug wird zurückgesetzt und kann an den nächsten Spieler weitergegeben werden."
     );
-    expect(mockFetch).toHaveBeenCalledWith("/upload/end-session?token=test123", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-    });
+    expect(mockFetch).toHaveBeenCalledWith("/upload/end-session", { method: "POST" });
     expect(window.alert).toHaveBeenCalledWith("Session ended");
-    expect(window.location.href).toBe("/upload?token=test123");
+    expect(window.location.href).toBe("/");
   });
 
   it("should not end session when cancelled", async () => {
@@ -368,6 +380,21 @@ describe("endSession", () => {
     await endSession();
 
     expect(window.alert).toHaveBeenCalledWith("Fehler: Session not found");
+    expect(window.location.href).toBe("");
+  });
+
+  it("should not report success when the response is not JSON", async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: () => Promise.reject(new SyntaxError("Unexpected token 'D'")),
+    });
+    global.fetch = mockFetch;
+
+    await endSession();
+
+    expect(window.alert).toHaveBeenCalledWith("Fehler: Unbekannter Fehler");
+    expect(window.location.href).toBe("");
   });
 
   it("should handle network error", async () => {

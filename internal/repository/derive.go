@@ -231,101 +231,15 @@ func GetSessionUploads(ctx context.Context, tokenID, sessionNumber int) ([]map[s
 }
 
 // GetDeriveIDByNumber retrieves the internal ID for a derive by its number
-func GetDeriveIDByNumber(ctx context.Context, deriveNumber string) (int, error) {
+func GetDeriveIDByNumber(ctx context.Context, deriveNumber int) (int, error) {
 	var internalID int
 	err := database.DB.QueryRow(ctx, "SELECT id FROM deriven WHERE number = $1", deriveNumber).Scan(&internalID)
 	return internalID, err
 }
 
-// InsertContribution inserts a new contribution and returns its ID
-func InsertContribution(ctx context.Context, deriveID int, imageURL, imageLqip, userName, userCity, userComment string) (int, error) {
-	var contributionID int
-	err := database.DB.QueryRow(ctx,
-		"INSERT INTO contributions (derive_id, image_url, image_lqip, user_name, user_city, user_comment) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-		deriveID, imageURL, imageLqip, userName, userCity, userComment).Scan(&contributionID)
-	return contributionID, err
-}
-
-// InsertUploadLog logs an upload to the upload_logs table
-func InsertUploadLog(ctx context.Context, tokenID, deriveNumber int, playerName string, sessionNumber, contributionID int) error {
-	_, err := database.DB.Exec(ctx,
-		`INSERT INTO upload_logs (token_id, derive_number, player_name, session_number, contribution_id)
-		 VALUES ($1, $2, $3, $4, $5)`,
-		tokenID, deriveNumber, playerName, sessionNumber, contributionID)
-	return err
-}
-
-// IncrementTokenUploadCount increments the total_uploads counter for a token
-func IncrementTokenUploadCount(ctx context.Context, tokenID int) error {
-	_, err := database.DB.Exec(ctx,
-		"UPDATE upload_tokens SET total_uploads = total_uploads + 1 WHERE id = $1",
-		tokenID)
-	return err
-}
-
 // InsertBagRequest inserts a new bag request
 func InsertBagRequest(ctx context.Context, email string) error {
 	_, err := database.DB.Exec(ctx, "INSERT INTO bag_requests (email) VALUES ($1)", email)
-	return err
-}
-
-// GetBagNameByToken retrieves the bag name for a token
-func GetBagNameByToken(ctx context.Context, token string) (string, error) {
-	var bagName string
-	err := database.DB.QueryRow(ctx, "SELECT COALESCE(bag_name,'') FROM upload_tokens WHERE token = $1", token).Scan(&bagName)
-	return bagName, err
-}
-
-// UpdatePlayerNameAndCity updates the current player and city for a token
-func UpdatePlayerNameAndCity(ctx context.Context, playerName, playerCity, token string) error {
-	_, err := database.DB.Exec(ctx,
-		"UPDATE upload_tokens SET current_player = $1, current_player_city = $2, session_started_at = NOW() WHERE token = $3",
-		playerName, playerCity, token)
-	return err
-}
-
-// GetContributionForDeletion retrieves contribution info and verifies ownership for deletion
-func GetContributionForDeletion(ctx context.Context, contributionID, tokenID, sessionNumber int) (imageURL string, err error) {
-	var uploadLogTokenID, uploadLogSessionNumber int
-	err = database.DB.QueryRow(ctx, `
-		SELECT c.image_url, ul.token_id, ul.session_number
-		FROM contributions c
-		JOIN upload_logs ul ON ul.contribution_id = c.id
-		WHERE c.id = $1
-	`, contributionID).Scan(&imageURL, &uploadLogTokenID, &uploadLogSessionNumber)
-
-	if err != nil {
-		return "", err
-	}
-
-	// Check if the contribution belongs to the current session
-	if uploadLogTokenID != tokenID || uploadLogSessionNumber != sessionNumber {
-		return "", pgx.ErrNoRows // Use standard error to indicate ownership mismatch
-	}
-
-	return imageURL, nil
-}
-
-// DeleteUploadLog deletes an upload log entry
-func DeleteUploadLog(ctx context.Context, contributionID int) error {
-	_, err := database.DB.Exec(ctx, "DELETE FROM upload_logs WHERE contribution_id = $1", contributionID)
-	return err
-}
-
-// DeleteContribution deletes a contribution
-func DeleteContribution(ctx context.Context, contributionID int) (int64, error) {
-	result, err := database.DB.Exec(ctx, "DELETE FROM contributions WHERE id = $1", contributionID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-// DecrementTokenUploadCount decrements the total_uploads counter for a token
-func DecrementTokenUploadCount(ctx context.Context, tokenID int) error {
-	_, err := database.DB.Exec(ctx,
-		"UPDATE upload_tokens SET total_uploads = total_uploads - 1 WHERE id = $1 AND total_uploads > 0",
-		tokenID)
 	return err
 }
 
@@ -455,6 +369,7 @@ func ResetToken(ctx context.Context, tokenID string) (int64, error) {
 		     total_sessions = total_sessions + 1,
 		     session_started_at = NOW(),
 		     current_player = NULL,
+		     current_player_city = NULL,
 		     is_active = true
 		 WHERE id = $1`,
 		tokenID)
@@ -517,21 +432,4 @@ func UpdateTokenQuota(ctx context.Context, tokenID string, maxUploads int) (int6
 		return 0, err
 	}
 	return result.RowsAffected(), nil
-}
-
-// GetContributionForAdminDeletion retrieves contribution info for admin deletion
-func GetContributionForAdminDeletion(ctx context.Context, contributionID int) (imageURL string, tokenID int, err error) {
-	err = database.DB.QueryRow(ctx, `
-		SELECT c.image_url, ul.token_id
-		FROM contributions c
-		JOIN upload_logs ul ON ul.contribution_id = c.id
-		WHERE c.id = $1
-	`, contributionID).Scan(&imageURL, &tokenID)
-
-	if err != nil {
-		log.Printf("Failed to fetch contribution: %v", err)
-		return "", 0, err
-	}
-
-	return imageURL, tokenID, nil
 }
