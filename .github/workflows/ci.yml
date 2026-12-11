@@ -104,6 +104,8 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          # The runner's preinstalled Go can be a patch release behind the Docker image
+          check-latest: true
 
       - name: Build
         run: go build ./...
@@ -149,6 +151,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          check-latest: true
 
       - name: Test with race detector and coverage
         run: go test -race -coverprofile=coverage.out -coverpkg=./cmd/...,./internal/... ./...
@@ -176,6 +179,7 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: "1.27"
+          check-latest: true
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
