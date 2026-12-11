@@ -169,7 +169,7 @@ func GetDeriveContributions(ctx context.Context, deriveID int, cityFilter string
 // GetDerivenForUpload retrieves all deriven for the upload form
 func GetDerivenForUpload(ctx context.Context) ([]models.Derive, error) {
 	rows, err := database.DB.Query(ctx, `
-SELECT d.number, d.title, COALESCE(d.points, 0) as points, COALESCE((SELECT COUNT(*) FROM contributions WHERE derive_id = d.id),0) as contrib_count
+SELECT d.number, d.title, COALESCE(d.description, ''), COALESCE(d.points, 0) as points, COALESCE((SELECT COUNT(*) FROM contributions WHERE derive_id = d.id),0) as contrib_count
 FROM deriven d
 ORDER BY d.number ASC`)
 	if err != nil {
@@ -180,7 +180,7 @@ ORDER BY d.number ASC`)
 	var list []models.Derive
 	for rows.Next() {
 		var d models.Derive
-		if err := rows.Scan(&d.Number, &d.Title, &d.Points, &d.ContribCount); err != nil {
+		if err := rows.Scan(&d.Number, &d.Title, &d.Description, &d.Points, &d.ContribCount); err != nil {
 			return nil, err
 		}
 		list = append(list, d)

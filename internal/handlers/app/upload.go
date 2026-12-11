@@ -31,6 +31,11 @@ const (
 	maxPlayerNameLength = 100
 	maxPlayerCityLength = 100
 	maxCommentLength    = 100
+
+	// uploadedURL is where a player lands after a successful upload
+	uploadedURL = "/upload?uploaded=1"
+	// uploadFailedMessage is shown for failures the player cannot do anything about
+	uploadFailedMessage = "Der Upload ist fehlgeschlagen. Bitte versuche es erneut."
 )
 
 // UploadGetHandler displays the upload form
@@ -87,20 +92,22 @@ func UploadGetHandler(c *echo.Context) error {
 	seoMeta := builder.ForPage("upload")
 
 	return c.Render(http.StatusOK, "layout", templates.MergeTemplateData(map[string]interface{}{
-		"Title":           seoMeta.Title,
-		"SEO":             seoMeta,
-		"Deriven":         list,
-		"ContentTemplate": "upload.content",
-		"CurrentPath":     c.Request().URL.Path,
-		"CurrentYear":     time.Now().Year(),
-		"FooterStats":     stats,
-		"SessionContribs": sessionContribs,
-		"SelectedNumber":  c.QueryParam("number"),
-		"CurrentPlayer":   currentPlayer,
-		"UploadedNumbers": uploadedNumbers,
-		"TotalPoints":     totalPoints,
-		"LimitReached":    totalUploads >= maxUploads,
-		"MaxUploads":      maxUploads,
+		"Title":            seoMeta.Title,
+		"SEO":              seoMeta,
+		"Deriven":          list,
+		"ContentTemplate":  "upload.content",
+		"CurrentPath":      c.Request().URL.Path,
+		"CurrentYear":      time.Now().Year(),
+		"FooterStats":      stats,
+		"SessionContribs":  sessionContribs,
+		"SelectedNumber":   c.QueryParam("number"),
+		"CurrentPlayer":    currentPlayer,
+		"UploadedNumbers":  uploadedNumbers,
+		"TotalPoints":      totalPoints,
+		"LimitReached":     totalUploads >= maxUploads,
+		"MaxUploads":       maxUploads,
+		"RemainingUploads": maxUploads - totalUploads,
+		"JustUploaded":     c.QueryParam("uploaded") != "",
 	}))
 }
 
@@ -111,7 +118,7 @@ func UploadPostHandler(c *echo.Context) error {
 	// Get token info from middleware context
 	tokenID, ok := c.Get(middleware.ContextKeyTokenID).(int)
 	if !ok {
-		return c.String(http.StatusForbidden, "Token nicht gefunden")
+		return uploadFailed(c, http.StatusForbidden, "Token nicht gefunden")
 	}
 
 	currentPlayer, _ := c.Get(middleware.ContextKeyCurrentPlayer).(string)
@@ -120,49 +127,51 @@ func UploadPostHandler(c *echo.Context) error {
 
 	deriveNumber, err := strconv.Atoi(c.FormValue("derive_number"))
 	if err != nil {
-		return c.String(http.StatusBadRequest, "Ungültige Aufgabennummer")
+		return uploadFailed(c, http.StatusBadRequest, "Bitte wähle eine Aufgabe aus.")
 	}
 
 	// Resolve the task before the image is processed and stored
 	deriveID, err := repository.GetDeriveIDByNumber(ctx, deriveNumber)
 	if err != nil {
-		return c.String(http.StatusNotFound, "Aufgabe nicht gefunden")
+		return uploadFailed(c, http.StatusNotFound, "Diese Aufgabe gibt es nicht.")
 	}
 
 	file, err := c.FormFile("image")
 	if err != nil {
-		return c.String(http.StatusBadRequest, "Kein Bild gefunden")
+		return uploadFailed(c, http.StatusBadRequest, "Bitte wähle ein Bild aus.")
 	}
 
 	src, err := file.Open()
 	if err != nil {
-		return c.String(http.StatusBadRequest, "Datei konnte nicht geöffnet werden")
+		return uploadFailed(c, http.StatusBadRequest, "Das Bild konnte nicht gelesen werden. Bitte versuche es erneut.")
 	}
 	defer src.Close()
 	// Decode and auto-orient based on EXIF so mobile uploads keep the correct rotation
 	img, err := imgutil.DecodeAutoOriented(src)
 	if errors.Is(err, imgutil.ErrTooLarge) {
-		return c.String(http.StatusRequestEntityTooLarge, "Das Bild ist zu groß")
+		return uploadFailed(c, http.StatusRequestEntityTooLarge, "Das Bild ist zu groß. Bitte wähle ein kleineres Bild.")
 	}
 	if err != nil {
-		return c.String(http.StatusBadRequest, "Ungültiges Bildformat oder Korrektur fehlgeschlagen")
+		return uploadFailed(c, http.StatusBadRequest, "Dieses Bildformat wird nicht unterstützt. Bitte lade ein JPG oder PNG hoch.")
 	}
 	var buf bytes.Buffer
 	if err := webp.Encode(&buf, img, &webp.Options{Lossless: false, Quality: 75}); err != nil {
-		return c.String(http.StatusInternalServerError, "WebP-Kodierung fehlgeschlagen")
+		log.Printf("WebP encoding failed: %v", err)
+		sentryhelper.CaptureException(c, err)
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
 	fileName, err := newImageFileName(deriveNumber)
 	if err != nil {
 		log.Printf("Failed to generate image file name: %v", err)
 		sentryhelper.CaptureException(c, err)
-		return c.String(http.StatusInternalServerError, "Upload fehlgeschlagen")
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
 	if err := utils.UploadToS3(ctx, fileName, buf.Bytes(), "image/webp"); err != nil {
 		log.Printf("S3 upload error: %v", err)
 		sentryhelper.CaptureException(c, err)
-		return c.String(http.StatusInternalServerError, "Upload fehlgeschlagen")
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
 	// generate tiny LQIP (data-uri) and store it
@@ -199,23 +208,43 @@ func UploadPostHandler(c *echo.Context) error {
 
 		switch {
 		case errors.Is(err, repository.ErrUploadLimitReached):
+			if wantsJSON(c) {
+				return uploadFailed(c, http.StatusForbidden, "Du hast das Upload-Limit erreicht.")
+			}
 			maxUploads, _ := c.Get(middleware.ContextKeyMaxUploads).(int)
 			return middleware.RenderLimitReached(c, maxUploads, maxUploads)
 		case errors.Is(err, repository.ErrAlreadyUploaded):
-			return c.String(http.StatusConflict, "Für diese Aufgabe hast du bereits ein Bild hochgeladen")
+			return uploadFailed(c, http.StatusConflict, "Für diese Aufgabe hast du bereits ein Bild hochgeladen.")
 		case errors.Is(err, repository.ErrSessionEnded):
-			return c.String(http.StatusForbidden, "Die Session wurde beendet. Bitte scanne den QR-Code erneut.")
+			return uploadFailed(c, http.StatusForbidden, "Die Session wurde beendet. Bitte scanne den QR-Code erneut.")
 		}
 		log.Printf("DB Error inserting contribution: %v", err)
 		sentryhelper.CaptureException(c, err)
-		return c.String(http.StatusInternalServerError, "DB Error")
+		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
 	// Emit a structured informational log to Sentry
 	// This will be correlated with the current request's trace/context.
-	sentryhelper.Logger(c).Info().Emitf("upload success: contribution=%d derive=%d token=%d player=%s", contributionID, deriveNumber, tokenID, currentPlayer)
+	sentryhelper.Logger(c).Info().Emitf("upload success: contribution=%d derive=%d token=%d", contributionID, deriveNumber, tokenID)
 
-	return c.Redirect(http.StatusSeeOther, "/upload?uploaded=1")
+	if wantsJSON(c) {
+		return c.JSON(http.StatusOK, map[string]string{"redirect": uploadedURL})
+	}
+	return c.Redirect(http.StatusSeeOther, uploadedURL)
+}
+
+// wantsJSON reports whether the request comes from the upload page's script, which shows the
+// outcome inside the form. A plain form submission gets a redirect or a text message instead.
+func wantsJSON(c *echo.Context) bool {
+	return strings.Contains(c.Request().Header.Get("Accept"), "application/json")
+}
+
+// uploadFailed answers a failed upload in the form the client asked for
+func uploadFailed(c *echo.Context, status int, message string) error {
+	if wantsJSON(c) {
+		return c.JSON(status, map[string]string{"error": message})
+	}
+	return c.String(status, message)
 }
 
 // newImageFileName returns a unique object key for an uploaded image. The random part keeps

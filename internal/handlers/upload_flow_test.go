@@ -267,6 +267,18 @@ func (b *browser) post(path string) response {
 
 func (b *browser) upload(deriveNumber int, imageData []byte) response {
 	b.t.Helper()
+	return b.do(uploadRequest(deriveNumber, imageData))
+}
+
+// uploadFromPage uploads like the script of the upload page, which asks for a JSON answer
+func (b *browser) uploadFromPage(deriveNumber int, imageData []byte) response {
+	b.t.Helper()
+	req := uploadRequest(deriveNumber, imageData)
+	req.Header.Set("Accept", "application/json")
+	return b.do(req)
+}
+
+func uploadRequest(deriveNumber int, imageData []byte) *http.Request {
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	w.WriteField("derive_number", strconv.Itoa(deriveNumber))
@@ -277,7 +289,7 @@ func (b *browser) upload(deriveNumber int, imageData []byte) response {
 
 	req, _ := http.NewRequest(http.MethodPost, appServer.URL+"/upload", &body)
 	req.Header.Set("Content-Type", w.FormDataContentType())
-	return b.do(req)
+	return req
 }
 
 func (b *browser) hasSessionCookie() bool {

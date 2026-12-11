@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -165,7 +166,7 @@ func UploadQuota(next echo.HandlerFunc) echo.HandlerFunc {
 		if lastUpload != nil {
 			if remaining := UploadCooldownDuration - time.Since(*lastUpload); remaining > 0 {
 				return c.JSON(http.StatusTooManyRequests, map[string]interface{}{
-					"error":             "Bitte warte zwischen Uploads",
+					"error":             fmt.Sprintf("Bitte warte noch %d Sekunden bis zum nächsten Upload.", int(remaining.Seconds())+1),
 					"remaining_seconds": int(remaining.Seconds()),
 				})
 			}

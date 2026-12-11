@@ -1,6 +1,6 @@
 /**
  * Upload page functionality
- * Handles file upload, drag & drop, preview, and session management
+ * Handles the task preview, image selection, the upload itself and session management
  */
 
 import { getErrorMessage, readJson } from "./utils";
@@ -8,7 +8,20 @@ import { getErrorMessage, readJson } from "./utils";
 interface ApiResult {
   message: string;
   error: string;
+  redirect: string;
 }
+
+/** Largest file the page sends. The server rejects request bodies above 32 MiB. */
+const MAX_FILE_BYTES = 30 * 1024 * 1024;
+
+const UPLOADED_URL = "/upload?uploaded=1";
+const SUBMIT_LABEL = "Hochladen";
+
+const MESSAGE_NOT_AN_IMAGE = "Diese Datei ist kein Bild. Bitte wähle ein Foto aus.";
+const MESSAGE_TOO_LARGE = "Das Bild ist zu groß (maximal 30 MB). Bitte wähle ein kleineres Bild.";
+const MESSAGE_OFFLINE =
+  "Keine Verbindung zum Server. Bitte prüfe deine Internetverbindung und versuche es erneut.";
+const MESSAGE_FAILED = "Der Upload ist fehlgeschlagen. Bitte versuche es erneut.";
 
 /**
  * Show why a request of the upload page failed.
@@ -26,168 +39,271 @@ function reportFailure(response: Response, data: Partial<ApiResult>): void {
  * Initialize upload page functionality
  */
 export function initUpload(): void {
-  const dz = document.getElementById("drop-zone") as HTMLElement | null;
-  const fi = document.getElementById("fileInput") as HTMLInputElement | null;
-  const pr = document.getElementById("preview") as HTMLImageElement | null;
-  const dt = document.getElementById("drop-text") as HTMLElement | null;
+  forgetUploadedParam();
 
-  if (!dz || !fi || !pr || !dt) {
-    return; // Elements not found, probably not on upload page
+  const form = document.getElementById("uploadForm") as HTMLFormElement | null;
+  if (!form) {
+    return; // Not on the upload page, or the upload limit is reached
   }
 
-  // Click to select file
-  dz.addEventListener("click", () => fi.click());
+  initTaskPreview();
+  initImagePicker();
+  initCommentCounter();
 
-  // Drag over
-  dz.addEventListener("dragover", (e: DragEvent) => {
+  form.addEventListener("submit", (e: Event) => {
     e.preventDefault();
-    dz.classList.add("active");
+    submitUpload(form);
   });
+}
 
-  // Drag leave
-  dz.addEventListener("dragleave", () => dz.classList.remove("active"));
+/**
+ * Show the text and points of the selected task below the task list
+ */
+function initTaskPreview(): void {
+  const select = document.getElementById("deriveInput") as HTMLSelectElement | null;
+  const preview = document.getElementById("taskPreview") as HTMLElement | null;
+  if (!select) return;
 
-  // Drop
-  dz.addEventListener("drop", (e: DragEvent) => {
-    e.preventDefault();
-    dz.classList.remove("active");
-    if (e.dataTransfer?.files.length) {
-      fi.files = e.dataTransfer.files;
-      updatePreview(e.dataTransfer.files[0], pr, dt);
+  // A task opened via ?number= may already be done: don't leave a disabled option selected
+  const selected = select.options[select.selectedIndex];
+  if (selected && selected.disabled && selected.value !== "") {
+    select.value = "";
+  }
+
+  if (!preview) return;
+  const update = () => showTask(select, preview);
+  select.addEventListener("change", update);
+  update();
+}
+
+function showTask(select: HTMLSelectElement, preview: HTMLElement): void {
+  const option = select.options[select.selectedIndex];
+  const description = option?.dataset.description;
+  if (!option || !option.value || !description) {
+    preview.hidden = true;
+    return;
+  }
+
+  const points = Number(option.dataset.points) || 0;
+  const heading = document.createElement("strong");
+  heading.textContent = `ID ${option.value} · ${points} ${points === 1 ? "Punkt" : "Punkte"}`;
+
+  preview.replaceChildren(heading, document.createElement("br"), description);
+  preview.hidden = false;
+}
+
+/**
+ * The file input covers the whole drop zone, so tapping, dropping and keyboard use are handled
+ * by the browser. This adds the preview and rejects files the server would refuse anyway.
+ */
+function initImagePicker(): void {
+  const zone = document.getElementById("drop-zone") as HTMLElement | null;
+  const input = document.getElementById("fileInput") as HTMLInputElement | null;
+  if (!zone || !input) return;
+
+  ["dragenter", "dragover"].forEach((type) =>
+    zone.addEventListener(type, () => zone.classList.add("active"))
+  );
+  ["dragleave", "drop"].forEach((type) =>
+    zone.addEventListener(type, () => zone.classList.remove("active"))
+  );
+
+  input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    const problem = file ? fileProblem(file) : "";
+    if (problem) {
+      input.value = "";
     }
+    showSelectedImage(problem ? undefined : file);
+    showError(problem);
   });
+}
 
-  // File input change
-  fi.addEventListener("change", (e: Event) => {
-    const target = e.target as HTMLInputElement;
-    if (target.files?.length) {
-      updatePreview(target.files[0], pr, dt);
-    }
-  });
+/**
+ * Returns why a file cannot be uploaded, or an empty string
+ */
+function fileProblem(file: File): string {
+  // Some phones report no type for photos, so only a clearly different type is refused
+  if (file.type && !file.type.startsWith("image/")) {
+    return MESSAGE_NOT_AN_IMAGE;
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    return MESSAGE_TOO_LARGE;
+  }
+  return "";
+}
 
-  // Character counter for comment
+let previewUrl = "";
+
+function showSelectedImage(file: File | undefined): void {
+  const preview = document.getElementById("preview") as HTMLImageElement | null;
+  const text = document.getElementById("drop-text") as HTMLElement | null;
+  const label = document.getElementById("dropFile") as HTMLElement | null;
+
+  if (previewUrl) {
+    URL.revokeObjectURL(previewUrl);
+    previewUrl = "";
+  }
+
+  if (text) text.hidden = Boolean(file);
+  if (label) {
+    label.textContent = file
+      ? `${file.name} · ${formatSize(file.size)} – tippen, um ein anderes Bild zu wählen`
+      : "";
+    label.hidden = !file;
+  }
+  if (!preview) return;
+
+  if (!file) {
+    preview.removeAttribute("src");
+    preview.hidden = true;
+    return;
+  }
+
+  // Formats the browser cannot display (HEIC outside Safari) still upload fine
+  preview.onerror = () => {
+    preview.hidden = true;
+  };
+  previewUrl = URL.createObjectURL(file);
+  preview.src = previewUrl;
+  preview.hidden = false;
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
+}
+
+function initCommentCounter(): void {
   const commentInput = document.getElementById("commentInput") as HTMLInputElement | null;
   const charCount = document.getElementById("charCount") as HTMLElement | null;
-  if (commentInput && charCount) {
-    commentInput.addEventListener("input", (e: Event) => {
-      const target = e.target as HTMLInputElement;
-      charCount.textContent = target.value.length.toString();
-    });
-  }
+  if (!commentInput || !charCount) return;
 
-  // Form submission - disable button and show loading
-  const uploadForm = document.getElementById("uploadForm") as HTMLFormElement | null;
-  if (uploadForm) {
-    uploadForm.onsubmit = function () {
-      const btn = document.getElementById("submitBtn") as HTMLButtonElement | null;
-      if (btn) {
-        btn.disabled = true;
-        btn.innerText = "optimiere...";
-      }
-    };
-  }
-
-  // Handle prefill and post-upload state
-  handleUploadState();
+  commentInput.addEventListener("input", () => {
+    charCount.textContent = commentInput.value.length.toString();
+  });
 }
 
+let uploading = false;
+
 /**
- * Update file preview
+ * Send the form in the background so the player sees the progress of a large photo and, if
+ * something goes wrong, the reason inside the form with everything still filled in.
  */
-function updatePreview(file: File, pr: HTMLImageElement, dt: HTMLElement): void {
-  const reader = new FileReader();
-  reader.onload = (e: ProgressEvent<FileReader>) => {
-    if (e.target?.result) {
-      pr.src = e.target.result as string;
-      pr.style.display = "block";
-      dt.style.display = "none";
+function submitUpload(form: HTMLFormElement): void {
+  if (uploading) return;
+
+  const file = (document.getElementById("fileInput") as HTMLInputElement | null)?.files?.[0];
+  const problem = file ? fileProblem(file) : "";
+  if (problem) {
+    showError(problem);
+    return;
+  }
+
+  showError("");
+  setUploading(true);
+  setProgress(0);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", form.getAttribute("action") || "/upload");
+  xhr.setRequestHeader("Accept", "application/json");
+
+  xhr.upload.addEventListener("progress", (e: ProgressEvent) => {
+    if (e.lengthComputable && e.total > 0) {
+      setProgress(e.loaded / e.total);
     }
-  };
-  reader.readAsDataURL(file);
+  });
+  xhr.addEventListener("load", () => finishUpload(xhr.status, parseResult(xhr.responseText)));
+  xhr.addEventListener("error", () => failUpload(MESSAGE_OFFLINE));
+  xhr.addEventListener("abort", () => failUpload(MESSAGE_FAILED));
+
+  xhr.send(new FormData(form));
 }
 
-/**
- * Handle upload state including prefill and post-upload success message
- */
-function handleUploadState(): void {
+function parseResult(body: string): Partial<ApiResult> {
   try {
-    const params = new URLSearchParams(location.search);
-    const d = params.get("number");
-    if (d) {
-      const el = document.getElementById("deriveInput") as HTMLSelectElement | null;
-      if (el) {
-        el.value = d;
-        // don't leave a disabled (already-uploaded) option selected
-        const selectedOpt = Array.from(el.options).find((opt) => opt.value === d);
-        if (selectedOpt && selectedOpt.disabled) {
-          el.value = "";
-        }
-      }
-    }
-
-    // If redirected after successful upload, clear selection and reset form
-    const uploaded = params.get("uploaded");
-    if (uploaded === "1") {
-      const el = document.getElementById("deriveInput") as HTMLSelectElement | null;
-      const fileInput = document.getElementById("fileInput") as HTMLInputElement | null;
-      const preview = document.getElementById("preview") as HTMLImageElement | null;
-      const dropText = document.getElementById("drop-text") as HTMLElement | null;
-      const submitBtn = document.getElementById("submitBtn") as HTMLButtonElement | null;
-
-      // clear selection
-      if (el) el.value = "";
-
-      // reset file input and preview
-      if (fileInput) {
-        try {
-          fileInput.value = "";
-        } catch (e) {
-          // File input reset may fail in some browsers
-          console.warn("Could not reset file input:", e);
-        }
-      }
-      if (preview) {
-        preview.src = "#";
-        preview.style.display = "none";
-      }
-      if (dropText) dropText.style.display = "block";
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.innerText = "Hochladen";
-      }
-
-      // show temporary success message
-      let result = document.getElementById("uploadResult");
-      if (!result) {
-        result = document.createElement("div");
-        result.id = "uploadResult";
-        result.style.marginTop = "1rem";
-        result.style.fontWeight = "500";
-        const container = document.querySelector(".container.upload");
-        const sessionUploads = document.querySelector(".session-uploads");
-        if (container && sessionUploads) {
-          container.insertBefore(result, sessionUploads);
-        }
-      }
-      result.innerText = "Upload erfolgreich!";
-      result.style.color = "#2e7d32";
-      result.style.display = "block";
-      setTimeout(() => {
-        if (result) result.style.display = "none";
-      }, 4000);
-
-      // Remove uploaded param from URL to avoid repeated behavior on refresh
-      try {
-        params.delete("uploaded");
-        const newUrl = location.pathname + (params.toString() ? "?" + params.toString() : "");
-        history.replaceState(null, "", newUrl);
-      } catch (e) {
-        /* ignore */
-      }
-    }
-  } catch (e) {
-    /* ignore */
+    const data: unknown = JSON.parse(body);
+    return data && typeof data === "object" ? (data as Partial<ApiResult>) : {};
+  } catch {
+    return {};
   }
+}
+
+function finishUpload(status: number, data: Partial<ApiResult>): void {
+  if (status >= 200 && status < 300) {
+    location.href = data.redirect || UPLOADED_URL;
+    return;
+  }
+  if (status === 403) {
+    // The session is gone or the limit is reached: the server's page explains what to do
+    location.reload();
+    return;
+  }
+  if (status === 413) {
+    failUpload(MESSAGE_TOO_LARGE);
+    return;
+  }
+  failUpload(data.error || MESSAGE_FAILED);
+}
+
+function failUpload(message: string): void {
+  setUploading(false);
+  showError(message);
+}
+
+function setUploading(active: boolean): void {
+  uploading = active;
+
+  const button = document.getElementById("submitBtn") as HTMLButtonElement | null;
+  if (button) {
+    button.disabled = active;
+    if (!active) button.innerText = SUBMIT_LABEL;
+  }
+  const progress = document.getElementById("uploadProgress") as HTMLElement | null;
+  if (progress) progress.hidden = !active;
+}
+
+/**
+ * @param fraction - Share of the request body that has been sent, from 0 to 1
+ */
+function setProgress(fraction: number): void {
+  const percent = Math.min(100, Math.round(fraction * 100));
+
+  const progress = document.getElementById("uploadProgress") as HTMLElement | null;
+  const bar = document.getElementById("uploadProgressBar") as HTMLElement | null;
+  if (progress) progress.setAttribute("aria-valuenow", String(percent));
+  if (bar) bar.style.width = `${percent}%`;
+
+  const button = document.getElementById("submitBtn") as HTMLButtonElement | null;
+  if (button) {
+    // Once everything is sent the server still converts and stores the image
+    button.innerText = percent >= 100 ? "Wird verarbeitet …" : `Wird hochgeladen … ${percent} %`;
+  }
+}
+
+function showError(message: string): void {
+  const box = document.getElementById("uploadError") as HTMLElement | null;
+  if (!box) return;
+  box.textContent = message;
+  box.hidden = message === "";
+  if (message) {
+    box.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }
+}
+
+/**
+ * After an upload the server shows a confirmation for ?uploaded=1. The parameter is removed
+ * from the address so a reload does not confirm the same upload again.
+ */
+function forgetUploadedParam(): void {
+  const params = new URLSearchParams(location.search);
+  if (!params.has("uploaded")) return;
+
+  params.delete("uploaded");
+  const query = params.toString();
+  history.replaceState(null, "", location.pathname + (query ? "?" + query : ""));
 }
 
 /**

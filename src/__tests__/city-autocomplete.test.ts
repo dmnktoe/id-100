@@ -1,248 +1,216 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { initCityAutocomplete, initFormValidation, resetState } from "../lib/city-autocomplete";
 
-// Mock city data for testing
-const mockCities = [
-  { name: "Berlin" },
-  { name: "München" },
-  { name: "Hamburg" },
-  { name: "Köln" },
-  { name: "Frankfurt am Main" },
-];
+const mockCities = ["Berlin", "Bernau", "München", "Hamburg", "Köln", "Frankfurt am Main"];
 
-// Mock Meilisearch
-vi.mock("meilisearch", () => {
-  return {
-    Meilisearch: vi.fn().mockImplementation(function () {
-      return {
-        index: vi.fn(() => ({
-          search: vi.fn(async (query: string) => {
-            // Simulate search based on query
-            const filtered = mockCities.filter((city) =>
-              city.name.toLowerCase().includes(query.toLowerCase())
-            );
-            return {
-              hits: filtered,
-              estimatedTotalHits: filtered.length,
-            };
-          }),
-        })),
-      };
-    }),
-  };
-});
+// Replaced per test to simulate an outage or slow answers
+const search = vi.hoisted(() => vi.fn());
 
-describe("City Autocomplete - Dropdown Rendering", () => {
+vi.mock("meilisearch", () => ({
+  Meilisearch: vi.fn().mockImplementation(function () {
+    return { index: vi.fn(() => ({ search })) };
+  }),
+}));
+
+function hitsFor(query: string) {
+  const hits = mockCities
+    .filter((name) => name.toLowerCase().includes(query.toLowerCase()))
+    .map((name) => ({ name }));
+  return { hits, estimatedTotalHits: hits.length };
+}
+
+const DEBOUNCE_MS = 350;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe("name entry form", () => {
   let container: HTMLDivElement;
+  let form: HTMLFormElement;
+  let nameInput: HTMLInputElement;
+  let cityInput: HTMLInputElement;
+  let privacyCheckbox: HTMLInputElement;
+
+  const dropdown = () => document.querySelector(".city-dropdown") as HTMLDivElement;
+  const items = () => Array.from(dropdown().querySelectorAll<HTMLElement>(".city-dropdown-item"));
+  const errorText = (id: string) => {
+    const box = document.getElementById(id) as HTMLElement;
+    return box.hidden ? "" : box.textContent;
+  };
+
+  async function typeCity(value: string): Promise<void> {
+    cityInput.value = value;
+    cityInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(DEBOUNCE_MS);
+  }
+
+  function submit(): Event {
+    const event = new Event("submit", { bubbles: true, cancelable: true });
+    form.dispatchEvent(event);
+    return event;
+  }
 
   beforeEach(() => {
-    // Setup DOM with complete structure matching enter_name.html
     container = document.createElement("div");
     container.innerHTML = `
       <form id="nameForm" novalidate>
         <input type="text" id="playerName" name="player_name" />
+        <p id="playerNameError" hidden></p>
         <input type="text" id="playerCity" name="player_city" />
+        <small id="playerCityHint">Beginne zu tippen und wähle deinen Ort aus der Liste.</small>
+        <p id="playerCityError" hidden></p>
         <input type="checkbox" id="privacyCheckbox" name="agree_privacy" />
-        <button type="submit" id="submitNameBtn" class="submit-btn">Weiter zum Upload</button>
-        
-        <div class="form-status">
-          <ul id="validationStatus">
-            <li id="statusName">❌ Name: Nicht ausgefüllt</li>
-            <li id="statusCity">❌ Ort: Nicht ausgewählt</li>
-            <li id="statusPrivacy">❌ Datenschutz: Nicht akzeptiert</li>
-            <li id="statusButton">❌ Submit-Button: Deaktiviert</li>
-          </ul>
-        </div>
+        <p id="privacyError" hidden></p>
+        <button type="submit" id="submitBtn" class="submit-btn">Weiter zum Upload</button>
       </form>
     `;
     document.body.appendChild(container);
+    form = document.getElementById("nameForm") as HTMLFormElement;
+    nameInput = document.getElementById("playerName") as HTMLInputElement;
+    cityInput = document.getElementById("playerCity") as HTMLInputElement;
+    privacyCheckbox = document.getElementById("privacyCheckbox") as HTMLInputElement;
 
-    // Set window.GEOCODING_API_URL for tests
     (window as any).GEOCODING_API_URL = "http://localhost:8081";
+    search.mockReset();
+    search.mockImplementation(async (query: string) => hitsFor(query));
+    vi.spyOn(console, "error").mockImplementation(() => {});
 
     resetState();
+    initCityAutocomplete();
+    initFormValidation();
   });
 
   afterEach(() => {
     document.body.removeChild(container);
-    vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
-  it("should create dropdown element when initializing", () => {
-    initCityAutocomplete();
-
-    const dropdown = document.querySelector(".city-dropdown");
-    expect(dropdown).toBeTruthy();
-    expect(dropdown?.classList.contains("city-dropdown")).toBe(true);
+  it("should create a hidden suggestion list next to the city field", () => {
+    expect(dropdown()).toBeTruthy();
+    expect(dropdown().style.display).toBe("none");
+    expect(cityInput.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("should hide dropdown initially", () => {
-    initCityAutocomplete();
+  it("should suggest cities once two characters are typed", async () => {
+    await typeCity("B");
+    expect(dropdown().style.display).toBe("none");
+    expect(search).not.toHaveBeenCalled();
 
-    const dropdown = document.querySelector(".city-dropdown") as HTMLDivElement;
-    expect(dropdown).toBeTruthy();
-    expect(dropdown?.style.display).toBe("none");
+    await typeCity("Be");
+    expect(dropdown().style.display).toBe("block");
+    expect(items().map((item) => item.textContent)).toEqual(["Berlin", "Bernau"]);
+    expect(cityInput.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("should show dropdown when typing 2 or more characters", async () => {
-    initCityAutocomplete();
+  it("should take over the suggestion that is clicked", async () => {
+    await typeCity("Ber");
+    items()[1].click();
 
-    const cityInput = document.getElementById("playerCity") as HTMLInputElement;
-    const dropdown = document.querySelector(".city-dropdown") as HTMLDivElement;
-
-    // Type less than 2 characters - dropdown should stay hidden
-    cityInput.value = "B";
-    cityInput.dispatchEvent(new Event("input", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 350)); // Wait for debounce
-    expect(dropdown.style.display).toBe("none");
-
-    // Type 2 or more characters - dropdown should appear
-    cityInput.value = "Be";
-    cityInput.dispatchEvent(new Event("input", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 350)); // Wait for debounce
-
-    expect(dropdown.style.display).toBe("block");
+    expect(cityInput.value).toBe("Bernau");
+    expect(cityInput.classList.contains("city-selected")).toBe(true);
+    expect(dropdown().style.display).toBe("none");
   });
 
-  it("should enable button only when all conditions are met", async () => {
-    const submitBtn = document.getElementById("submitNameBtn") as HTMLButtonElement;
-    const nameInput = document.getElementById("playerName") as HTMLInputElement;
-    const cityInput = document.getElementById("playerCity") as HTMLInputElement;
-    const privacyCheckbox = document.getElementById("privacyCheckbox") as HTMLInputElement;
+  it("should select with the keyboard and not send the form on Enter", async () => {
+    await typeCity("Ber");
 
-    // Set button disabled initially (matches real implementation)
-    submitBtn.disabled = true;
+    cityInput.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    cityInput.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(items()[1].classList.contains("highlighted")).toBe(true);
 
-    initCityAutocomplete();
-    initFormValidation();
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    cityInput.dispatchEvent(enter);
 
-    // Initial state
-    expect(submitBtn.disabled).toBe(true);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(cityInput.value).toBe("Bernau");
+  });
 
-    // Fill in name
+  it("should keep the button usable and send a complete form", async () => {
+    const submitBtn = document.getElementById("submitBtn") as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(false);
+
     nameInput.value = "Max Mustermann";
+    await typeCity("Ber");
+    items()[0].click();
+    privacyCheckbox.checked = true;
+
+    expect(submit().defaultPrevented).toBe(false);
+  });
+
+  it("should name every missing entry next to its field", () => {
+    const event = submit();
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(errorText("playerNameError")).toContain("Namen");
+    expect(errorText("playerCityError")).toBe("Bitte gib deinen Ort ein.");
+    expect(errorText("privacyError")).toContain("Datenschutzerklärung");
+    expect(document.activeElement).toBe(nameInput);
+  });
+
+  it("should clear a message once its entry is fixed", () => {
+    submit();
+
+    nameInput.value = "Max";
     nameInput.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(submitBtn.disabled).toBe(true); // Still disabled
-
-    // Select city
-    cityInput.value = "Ber";
-    cityInput.dispatchEvent(new Event("input", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 350));
-
-    const dropdown = document.querySelector(".city-dropdown") as HTMLDivElement;
-    const firstItem = dropdown.querySelector(".city-dropdown-item") as HTMLDivElement;
-    firstItem?.click();
-    expect(submitBtn.disabled).toBe(true); // Still disabled
-
-    // Check privacy
     privacyCheckbox.checked = true;
     privacyCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
 
-    // Now button should be enabled
-    expect(submitBtn.disabled).toBe(false);
-    expect(submitBtn.classList.contains("disabled")).toBe(false);
+    expect(errorText("playerNameError")).toBe("");
+    expect(errorText("privacyError")).toBe("");
+    expect(errorText("playerCityError")).not.toBe("");
   });
 
-  it("should allow form submission when validation passes", async () => {
-    const form = document.getElementById("nameForm") as HTMLFormElement;
-    const submitBtn = document.getElementById("submitNameBtn") as HTMLButtonElement;
-    const nameInput = document.getElementById("playerName") as HTMLInputElement;
-    const cityInput = document.getElementById("playerCity") as HTMLInputElement;
-    const privacyCheckbox = document.getElementById("privacyCheckbox") as HTMLInputElement;
-
-    initCityAutocomplete();
-    initFormValidation();
-
-    // Fill in name
+  it("should ask for a city from the list while suggestions exist", async () => {
     nameInput.value = "Max Mustermann";
-    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-    // Simulate city selection
-    cityInput.value = "Ber";
-    cityInput.dispatchEvent(new Event("input", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 350));
-
-    const dropdown = document.querySelector(".city-dropdown") as HTMLDivElement;
-    const firstItem = dropdown.querySelector(".city-dropdown-item") as HTMLDivElement;
-    firstItem?.click(); // This sets citySelected to true
-
-    // Check privacy
     privacyCheckbox.checked = true;
-    privacyCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
+    await typeCity("Ber");
 
-    // Submit the form
-    const submitEvent = new Event("submit", { bubbles: true, cancelable: true });
-    form.dispatchEvent(submitEvent);
-
-    // Form submission should be allowed (not prevented)
-    expect(submitEvent.defaultPrevented).toBe(false);
-    expect(submitBtn.disabled).toBe(false);
+    expect(submit().defaultPrevented).toBe(true);
+    expect(errorText("playerCityError")).toBe("Bitte wähle deinen Ort aus der Liste.");
   });
 
-  it("should prevent form submission and show alert when validation fails", () => {
-    // Mock window.alert before initialization
-    window.alert = vi.fn();
-
-    const form = document.getElementById("nameForm") as HTMLFormElement;
-    const nameInput = document.getElementById("playerName") as HTMLInputElement;
-
-    initCityAutocomplete();
-    initFormValidation();
-
-    // Only fill in name, missing city and privacy
+  it("should accept a city typed exactly like a suggestion", async () => {
     nameInput.value = "Max Mustermann";
-    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    privacyCheckbox.checked = true;
+    await typeCity("Berlin");
 
-    // Don't select a city - citySelected should remain false
-    // Don't check privacy checkbox
-
-    // Try to submit the form
-    const submitEvent = new Event("submit", { bubbles: true, cancelable: true });
-    form.dispatchEvent(submitEvent);
-
-    // Form submission should be prevented
-    expect(submitEvent.defaultPrevented).toBe(true);
-    expect(window.alert).toHaveBeenCalledWith(
-      "Bitte fülle alle Felder korrekt aus und wähle einen Ort aus der Liste!"
-    );
+    expect(cityInput.classList.contains("city-selected")).toBe(true);
+    expect(submit().defaultPrevented).toBe(false);
   });
 
-  it("should prevent form submission when privacy checkbox is not checked", async () => {
-    // Mock window.alert
-    window.alert = vi.fn();
-
-    const form = document.getElementById("nameForm") as HTMLFormElement;
-    const nameInput = document.getElementById("playerName") as HTMLInputElement;
-    const cityInput = document.getElementById("playerCity") as HTMLInputElement;
-    const privacyCheckbox = document.getElementById("privacyCheckbox") as HTMLInputElement;
-
-    initCityAutocomplete();
-    initFormValidation();
-
-    // Fill in name
+  it("should accept a place the search does not know", async () => {
     nameInput.value = "Max Mustermann";
-    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    privacyCheckbox.checked = true;
+    await typeCity("Kleinkleckersdorf");
 
-    // Select city
-    cityInput.value = "Ber";
-    cityInput.dispatchEvent(new Event("input", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 350));
-
-    const dropdown = document.querySelector(".city-dropdown") as HTMLDivElement;
-    const firstItem = dropdown.querySelector(".city-dropdown-item") as HTMLDivElement;
-    firstItem?.click();
-
-    // Explicitly DO NOT check privacy checkbox
-    privacyCheckbox.checked = false;
-
-    // Try to submit the form
-    const submitEvent = new Event("submit", { bubbles: true, cancelable: true });
-    form.dispatchEvent(submitEvent);
-
-    // Form submission should be prevented because privacy is not checked
-    expect(submitEvent.defaultPrevented).toBe(true);
-    expect(window.alert).toHaveBeenCalledWith(
-      "Bitte fülle alle Felder korrekt aus und wähle einen Ort aus der Liste!"
+    expect((document.getElementById("playerCityHint") as HTMLElement).textContent).toContain(
+      "Kein passender Ort"
     );
+    expect(submit().defaultPrevented).toBe(false);
+  });
+
+  it("should accept a typed city when the search cannot be reached", async () => {
+    search.mockRejectedValue(new Error("network down"));
+    nameInput.value = "Max Mustermann";
+    privacyCheckbox.checked = true;
+    await typeCity("Kassel");
+
+    expect((document.getElementById("playerCityHint") as HTMLElement).textContent).toContain(
+      "nicht erreichbar"
+    );
+    expect(dropdown().style.display).toBe("none");
+    expect(submit().defaultPrevented).toBe(false);
+  });
+
+  it("should ignore the answer to an older query", async () => {
+    let answerOld: (value: unknown) => void = () => {};
+    search.mockImplementationOnce(() => new Promise((resolve) => (answerOld = resolve)));
+
+    await typeCity("Ham");
+    await typeCity("Kö");
+    expect(items().map((item) => item.textContent)).toEqual(["Köln"]);
+
+    answerOld(hitsFor("Ham"));
+    await wait(0);
+
+    expect(items().map((item) => item.textContent)).toEqual(["Köln"]);
   });
 });

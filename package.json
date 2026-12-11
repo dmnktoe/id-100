@@ -22,8 +22,7 @@
   "dependencies": {
     "@sentry/browser": "^11.0.0",
     "meilisearch": "^0.63.0",
-    "swiper": "^14.0.0",
-    "zod": "^4.3.6"
+    "swiper": "^14.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
