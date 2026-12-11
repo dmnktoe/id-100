@@ -2,15 +2,14 @@ package admin
 
 import (
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"strconv"
 
-	"github.com/getsentry/sentry-go"
 	"github.com/labstack/echo/v5"
 
+	"id-100/internal/logger"
 	"id-100/internal/repository"
-	"id-100/internal/sentryhelper"
 	"id-100/internal/utils"
 )
 
@@ -28,8 +27,7 @@ func AdminDeleteContributionHandler(c *echo.Context) error {
 		return c.JSON(http.StatusNotFound, map[string]string{"error": "Contribution not found"})
 	}
 	if err != nil {
-		log.Printf("Failed to delete contribution %d: %v", contributionID, err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(ctx, "delete contribution", err, slog.Int("contribution_id", contributionID))
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Failed to delete contribution"})
 	}
 
@@ -37,8 +35,7 @@ func AdminDeleteContributionHandler(c *echo.Context) error {
 	if imageURL != "" {
 		s3Err := utils.DeleteFromS3(ctx, imageURL)
 		if s3Err != nil {
-			log.Printf("Failed to delete from S3 (continuing anyway): %v", s3Err)
-			sentryhelper.CaptureError(c, s3Err, sentry.LevelWarning)
+			logger.Warn(ctx, "delete image of removed contribution", s3Err, slog.String("image", imageURL))
 		}
 	}
 

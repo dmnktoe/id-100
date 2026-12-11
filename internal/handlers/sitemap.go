@@ -1,11 +1,11 @@
 package handlers
 
 import (
-	"log"
 	"net/http"
 
 	"github.com/labstack/echo/v5"
 
+	"id-100/internal/logger"
 	"id-100/internal/repository"
 	"id-100/internal/seo"
 )
@@ -18,7 +18,7 @@ func SitemapHandler(c *echo.Context) error {
 	// Get all ID numbers from the database
 	deriven, err := repository.GetDerivenList(c.Request().Context(), "", 1000, 0) // Get up to 1000 IDs
 	if err != nil {
-		log.Printf("Failed to fetch IDs for sitemap: %v", err)
+		logger.Error(c.Request().Context(), "list deriven for sitemap", err)
 		return c.String(http.StatusInternalServerError, "Failed to generate sitemap")
 	}
 
@@ -31,7 +31,7 @@ func SitemapHandler(c *echo.Context) error {
 	// Generate sitemap
 	sitemapXML, err := seo.GenerateSitemap(baseURL, idNumbers)
 	if err != nil {
-		log.Printf("Failed to generate sitemap: %v", err)
+		logger.Error(c.Request().Context(), "generate sitemap", err)
 		return c.String(http.StatusInternalServerError, "Failed to generate sitemap")
 	}
 

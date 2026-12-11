@@ -1,13 +1,13 @@
 package app
 
 import (
-	"log"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/labstack/echo/v5"
 
+	"id-100/internal/logger"
 	"id-100/internal/models"
 	"id-100/internal/repository"
 	"id-100/internal/seo"
@@ -30,14 +30,14 @@ func DerivenHandler(c *echo.Context) error {
 	// Get list of all distinct cities from contributions for the filter dropdown
 	cities, err := repository.GetDistinctCities(c.Request().Context())
 	if err != nil {
-		log.Printf("Cities Query Error: %v", err)
+		logger.Warn(c.Request().Context(), "list cities for filter", err)
 		cities = []string{}
 	}
 
 	// Get total count
 	totalCount, err := repository.GetDerivenCount(c.Request().Context(), cityFilter)
 	if err != nil {
-		log.Printf("Count Error: %v", err)
+		logger.Warn(c.Request().Context(), "count deriven", err)
 		totalCount = 100 // fallback
 	}
 	totalPages := (totalCount + limit - 1) / limit
@@ -45,7 +45,7 @@ func DerivenHandler(c *echo.Context) error {
 	// Get deriven list
 	deriven, err := repository.GetDerivenList(c.Request().Context(), cityFilter, limit, offset)
 	if err != nil {
-		log.Printf("Query Error: %v", err)
+		logger.Error(c.Request().Context(), "list deriven", err)
 		return c.String(http.StatusInternalServerError, "Datenbankfehler")
 	}
 

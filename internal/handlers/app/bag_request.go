@@ -1,7 +1,6 @@
 package app
 
 import (
-	"log"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -9,8 +8,8 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"id-100/internal/logger"
 	"id-100/internal/repository"
-	"id-100/internal/sentryhelper"
 	"id-100/internal/seo"
 	"id-100/internal/templates"
 	"id-100/internal/utils"
@@ -63,8 +62,7 @@ func RequestBagPostHandler(c *echo.Context) error {
 
 	err := repository.InsertBagRequest(c.Request().Context(), email)
 	if err != nil {
-		log.Printf("Failed to insert bag request: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "insert bag request", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "Serverfehler"})
 	}
 	return c.JSON(http.StatusOK, map[string]string{"status": "ok"})

@@ -7,6 +7,8 @@ import (
 	"os"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"id-100/internal/logger"
 )
 
 // DB is the database connection pool
@@ -44,7 +46,7 @@ func GetFooterStats() (totalDeriven, totalContribs, activeUsers, totalCities int
 		       MAX(created_at)
 		FROM contributions`).Scan(&totalDeriven, &totalContribs, &activeUsers, &totalCities, &lastActivity)
 	if err != nil {
-		log.Printf("Error fetching footer stats: %v", err)
+		logger.Warn(context.Background(), "fetch footer stats", err)
 	}
 
 	return

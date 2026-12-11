@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,7 +15,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"id-100/internal/database"
-	"id-100/internal/sentryhelper"
+	"id-100/internal/logger"
 )
 
 const (
@@ -70,10 +70,7 @@ func tokenAuth(requirePlayer bool) echo.MiddlewareFunc {
 			req := c.Request()
 
 			// An undecodable cookie (rotated secret, tampering) still yields a fresh session
-			session, err := Store.Get(req, SessionName)
-			if err != nil {
-				log.Printf("Session error: %v", err)
-			}
+			session, _ := Store.Get(req, SessionName)
 
 			token := presentedToken(c)
 			fromCookie := false
@@ -93,8 +90,7 @@ func tokenAuth(requirePlayer bool) echo.MiddlewareFunc {
 				return renderTokenPage(c, http.StatusForbidden, "Ungültiger Token", "invalid_token.content", nil)
 			}
 			if err != nil {
-				log.Printf("Token validation error: %v", err)
-				sentryhelper.CaptureException(c, err)
+				logger.Error(req.Context(), "validate token", err)
 				return c.String(http.StatusInternalServerError, "Datenbankfehler")
 			}
 
@@ -159,8 +155,7 @@ func UploadQuota(next echo.HandlerFunc) echo.HandlerFunc {
 			"SELECT MAX(uploaded_at) FROM upload_logs WHERE token_id = $1 AND session_number = $2",
 			tokenID, sessionNumber).Scan(&lastUpload)
 		if err != nil {
-			log.Printf("Cooldown check failed for token_id=%d: %v", tokenID, err)
-			sentryhelper.CaptureException(c, err)
+			logger.Error(c.Request().Context(), "check upload cooldown", err, slog.Int("token_id", tokenID))
 			return c.String(http.StatusInternalServerError, "Datenbankfehler")
 		}
 		if lastUpload != nil {
@@ -196,10 +191,7 @@ func RenderLimitReached(c *echo.Context, totalUploads, maxUploads int) error {
 
 // EndSession removes the token from the session cookie of the current request
 func EndSession(c *echo.Context) {
-	session, err := Store.Get(c.Request(), SessionName)
-	if err != nil {
-		log.Printf("Session error: %v", err)
-	}
+	session, _ := Store.Get(c.Request(), SessionName)
 	dropSession(c, session)
 }
 
@@ -258,8 +250,7 @@ func saveSession(c *echo.Context, session *sessions.Session, token string, sessi
 		SessionKeySessionNum: sessionNumber,
 	}
 	if err := session.Save(c.Request(), c.Response()); err != nil {
-		log.Printf("Failed to save session: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "save session cookie", err)
 		return false
 	}
 	return true
@@ -272,7 +263,7 @@ func dropSession(c *echo.Context, session *sessions.Session) {
 	opts.MaxAge = -1
 	session.Options = &opts
 	if err := session.Save(c.Request(), c.Response()); err != nil {
-		log.Printf("Failed to clear session: %v", err)
+		logger.Warn(c.Request().Context(), "clear session cookie", err)
 	}
 }
 

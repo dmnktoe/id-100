@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,13 +14,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/chai2010/webp"
-	"github.com/getsentry/sentry-go"
 	"github.com/labstack/echo/v5"
 
 	"id-100/internal/imgutil"
+	"id-100/internal/logger"
 	"id-100/internal/middleware"
 	"id-100/internal/repository"
-	"id-100/internal/sentryhelper"
 	"id-100/internal/seo"
 	"id-100/internal/templates"
 	"id-100/internal/utils"
@@ -46,6 +45,7 @@ func UploadGetHandler(c *echo.Context) error {
 	// Get deriven list
 	list, err := repository.GetDerivenForUpload(ctx)
 	if err != nil {
+		logger.Error(ctx, "list deriven for upload", err)
 		return c.String(http.StatusInternalServerError, "Datenbankfehler")
 	}
 
@@ -54,8 +54,7 @@ func UploadGetHandler(c *echo.Context) error {
 	sessionNumber, _ := c.Get(middleware.ContextKeySessionNumber).(int)
 	sessionContribs, err := repository.GetSessionUploads(ctx, tokenID, sessionNumber)
 	if err != nil {
-		log.Printf("Failed to fetch session uploads: %v", err)
-		sentryhelper.CaptureError(c, err, sentry.LevelWarning)
+		logger.Warn(c.Request().Context(), "fetch session uploads", err, slog.Int("token_id", tokenID))
 		sessionContribs = []map[string]interface{}{}
 	}
 
@@ -156,29 +155,25 @@ func UploadPostHandler(c *echo.Context) error {
 	}
 	var buf bytes.Buffer
 	if err := webp.Encode(&buf, img, &webp.Options{Lossless: false, Quality: 75}); err != nil {
-		log.Printf("WebP encoding failed: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(ctx, "encode image as WebP", err)
 		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
 	fileName, err := newImageFileName(deriveNumber)
 	if err != nil {
-		log.Printf("Failed to generate image file name: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(ctx, "generate image file name", err)
 		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
 	if err := utils.UploadToS3(ctx, fileName, buf.Bytes(), "image/webp"); err != nil {
-		log.Printf("S3 upload error: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(ctx, "store image", err, slog.String("image", fileName))
 		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
 
 	// generate tiny LQIP (data-uri) and store it
 	lqip, lqipErr := utils.GenerateLQIP(img, 24)
 	if lqipErr != nil {
-		log.Printf("LQIP generation failed: %v", lqipErr)
-		sentryhelper.CaptureError(c, lqipErr, sentry.LevelWarning)
+		logger.Warn(ctx, "generate image placeholder", lqipErr, slog.String("image", fileName))
 		lqip = ""
 	}
 
@@ -189,7 +184,7 @@ func UploadPostHandler(c *echo.Context) error {
 	}
 
 	// Store just the filename in DB
-	contributionID, err := repository.CreateContribution(ctx, repository.NewContribution{
+	_, err = repository.CreateContribution(ctx, repository.NewContribution{
 		Session:      repository.UploadSession{TokenID: tokenID, SessionNumber: sessionNumber},
 		DeriveID:     deriveID,
 		DeriveNumber: deriveNumber,
@@ -202,8 +197,7 @@ func UploadPostHandler(c *echo.Context) error {
 	if err != nil {
 		// Nothing references the stored image, remove it again
 		if s3Err := utils.DeleteFromS3(ctx, fileName); s3Err != nil {
-			log.Printf("Failed to remove unreferenced image %s: %v", fileName, s3Err)
-			sentryhelper.CaptureError(c, s3Err, sentry.LevelWarning)
+			logger.Warn(ctx, "remove unreferenced image", s3Err, slog.String("image", fileName))
 		}
 
 		switch {
@@ -218,14 +212,9 @@ func UploadPostHandler(c *echo.Context) error {
 		case errors.Is(err, repository.ErrSessionEnded):
 			return uploadFailed(c, http.StatusForbidden, "Die Session wurde beendet. Bitte scanne den QR-Code erneut.")
 		}
-		log.Printf("DB Error inserting contribution: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(ctx, "insert contribution", err, slog.Int("token_id", tokenID), slog.Int("derive_number", deriveNumber))
 		return uploadFailed(c, http.StatusInternalServerError, uploadFailedMessage)
 	}
-
-	// Emit a structured informational log to Sentry
-	// This will be correlated with the current request's trace/context.
-	sentryhelper.Logger(c).Info().Emitf("upload success: contribution=%d derive=%d token=%d", contributionID, deriveNumber, tokenID)
 
 	if wantsJSON(c) {
 		return c.JSON(http.StatusOK, map[string]string{"redirect": uploadedURL})
@@ -284,8 +273,7 @@ func SetPlayerNameHandler(c *echo.Context) error {
 	}
 
 	if err := repository.SetCurrentPlayer(c.Request().Context(), tokenID, playerName, playerCity); err != nil {
-		log.Printf("Error setting player name for token_id=%d: %v", tokenID, err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "set player name", err, slog.Int("token_id", tokenID))
 		return middleware.RenderNameForm(c, http.StatusInternalServerError,
 			"Dein Name konnte nicht gespeichert werden. Bitte versuche es erneut.")
 	}
@@ -306,8 +294,7 @@ func EndSessionHandler(c *echo.Context) error {
 	// Reset the token using the same function as admin
 	rows, err := repository.ResetToken(c.Request().Context(), strconv.Itoa(tokenID))
 	if err != nil {
-		log.Printf("Database error in EndSessionHandler: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "end session", err, slog.Int("token_id", tokenID))
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": "Database error",
 		})

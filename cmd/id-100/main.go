@@ -9,16 +9,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/getsentry/sentry-go"
-	sentryhttp "github.com/getsentry/sentry-go/http"
 	"github.com/labstack/echo/v5"
 	"github.com/labstack/echo/v5/middleware"
 
 	"id-100/internal/config"
 	"id-100/internal/database"
 	"id-100/internal/handlers"
+	"id-100/internal/logger"
 	appMiddleware "id-100/internal/middleware"
-	appSentry "id-100/internal/sentry"
 	"id-100/internal/templates"
 	"id-100/internal/version"
 )
@@ -43,16 +41,14 @@ func run() error {
 	// Load configuration (validates and caches config values)
 	cfg := config.Load()
 
-	// Initialize Sentry
-	if err := appSentry.InitWithOptions(appSentry.InitOptions{
-		DSN:              cfg.SentryDSN,
-		Environment:      cfg.Environment,
-		Release:          version.Version,
-		TracesSampleRate: 0.1,
+	if err := logger.Init(logger.Options{
+		DSN:         cfg.SentryDSN,
+		Environment: cfg.Environment,
+		Release:     version.Version,
 	}); err != nil {
-		log.Printf("Failed to initialize Sentry error tracking, continuing without it. Please verify SENTRY_DSN configuration: %v", err)
+		log.Printf("Error reporting is off, check SENTRY_DSN: %v", err)
 	}
-	defer sentry.Flush(2 * time.Second)
+	defer logger.Flush()
 
 	// Initialize database
 	database.Init()
@@ -76,11 +72,8 @@ func run() error {
 		}
 	})
 
-	// Add Sentry middleware if configured
 	if cfg.SentryDSN != "" {
-		e.Use(echo.WrapMiddleware(sentryhttp.New(sentryhttp.Options{
-			Repanic: true,
-		}).Handle))
+		e.Use(logger.Middleware())
 	}
 
 	// Load and set up templates

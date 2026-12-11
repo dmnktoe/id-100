@@ -3,12 +3,13 @@ package middleware
 import (
 	"crypto/sha256"
 	"crypto/subtle"
-	"log"
 	"net/http"
 	"os"
 
 	"github.com/gorilla/sessions"
 	"github.com/labstack/echo/v5"
+
+	"id-100/internal/logger"
 )
 
 // Store is the session store
@@ -33,7 +34,7 @@ func BasicAuth(next echo.HandlerFunc) echo.HandlerFunc {
 		adminPass := os.Getenv("ADMIN_PASSWORD")
 
 		if adminUser == "" || adminPass == "" {
-			log.Printf("ADMIN_USERNAME or ADMIN_PASSWORD not set")
+			logger.Error(c.Request().Context(), "ADMIN_USERNAME or ADMIN_PASSWORD not set", nil)
 			return c.String(500, "Server misconfiguration")
 		}
 

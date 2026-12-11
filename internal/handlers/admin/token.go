@@ -2,13 +2,13 @@ package admin
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 
 	"github.com/labstack/echo/v5"
 
+	"id-100/internal/logger"
 	"id-100/internal/repository"
-	"id-100/internal/sentryhelper"
 	"id-100/internal/utils"
 )
 
@@ -18,8 +18,7 @@ func AdminTokenResetHandler(c *echo.Context) error {
 
 	rows, err := repository.ResetToken(c.Request().Context(), tokenID)
 	if err != nil {
-		log.Printf("Database error in AdminTokenResetHandler: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "reset token", err, slog.String("token_id", tokenID))
 		return c.String(http.StatusInternalServerError, "Database error")
 	}
 
@@ -74,8 +73,7 @@ func AdminTokenAssignHandler(c *echo.Context) error {
 
 	rows, err := repository.AssignTokenToPlayer(c.Request().Context(), tokenID, req.PlayerName)
 	if err != nil {
-		log.Printf("Database error in AdminTokenAssignHandler: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "assign token to player", err, slog.String("token_id", tokenID))
 		return c.String(http.StatusInternalServerError, "Database error")
 	}
 
@@ -129,8 +127,7 @@ func AdminCreateTokenHandler(c *echo.Context, baseURL string) error {
 	// Generate secure token
 	token, err := utils.GenerateSecureToken(40)
 	if err != nil {
-		log.Printf("Failed to generate token: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "generate token", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": "Internal server error",
 		})
@@ -139,8 +136,7 @@ func AdminCreateTokenHandler(c *echo.Context, baseURL string) error {
 	// Insert into database
 	tokenID, err := repository.CreateToken(c.Request().Context(), token, req.BagName, req.MaxUploads)
 	if err != nil {
-		log.Printf("Failed to create token: %v", err)
-		sentryhelper.CaptureException(c, err)
+		logger.Error(c.Request().Context(), "create token", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{
 			"error": "Internal server error",
 		})
