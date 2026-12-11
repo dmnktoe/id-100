@@ -160,7 +160,8 @@ function showSelectedImage(file: File | undefined): void {
     return;
   }
 
-  // Formats the browser cannot display (HEIC outside Safari) still upload fine
+  // Not every format can be displayed (HEIC outside Safari). The file stays selected and the
+  // server decides whether it can read it.
   preview.onerror = () => {
     preview.hidden = true;
   };
