@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -17,7 +16,7 @@ import (
 func AdminTokenResetHandler(c *echo.Context) error {
 	tokenID := c.Param("id")
 
-	rows, err := repository.ResetToken(context.Background(), tokenID)
+	rows, err := repository.ResetToken(c.Request().Context(), tokenID)
 	if err != nil {
 		log.Printf("Database error in AdminTokenResetHandler: %v", err)
 		sentryhelper.CaptureException(c, err)
@@ -38,7 +37,7 @@ func AdminTokenResetHandler(c *echo.Context) error {
 func AdminTokenDeactivateHandler(c *echo.Context) error {
 	tokenID := c.Param("id")
 
-	rows, err := repository.DeactivateToken(context.Background(), tokenID)
+	rows, err := repository.DeactivateToken(c.Request().Context(), tokenID)
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "Database error")
 	}
@@ -73,7 +72,7 @@ func AdminTokenAssignHandler(c *echo.Context) error {
 		})
 	}
 
-	rows, err := repository.AssignTokenToPlayer(context.Background(), tokenID, req.PlayerName)
+	rows, err := repository.AssignTokenToPlayer(c.Request().Context(), tokenID, req.PlayerName)
 	if err != nil {
 		log.Printf("Database error in AdminTokenAssignHandler: %v", err)
 		sentryhelper.CaptureException(c, err)
@@ -92,7 +91,7 @@ func AdminTokenAssignHandler(c *echo.Context) error {
 
 // AdminTokenListHandler returns JSON list of all tokens
 func AdminTokenListHandler(c *echo.Context) error {
-	tokens, err := repository.GetAllTokens(context.Background())
+	tokens, err := repository.GetAllTokens(c.Request().Context())
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "Database error")
 	}
@@ -138,7 +137,7 @@ func AdminCreateTokenHandler(c *echo.Context, baseURL string) error {
 	}
 
 	// Insert into database
-	tokenID, err := repository.CreateToken(context.Background(), token, req.BagName, req.MaxUploads)
+	tokenID, err := repository.CreateToken(c.Request().Context(), token, req.BagName, req.MaxUploads)
 	if err != nil {
 		log.Printf("Failed to create token: %v", err)
 		sentryhelper.CaptureException(c, err)
@@ -181,7 +180,7 @@ func AdminUpdateQuotaHandler(c *echo.Context) error {
 		})
 	}
 
-	rows, err := repository.UpdateTokenQuota(context.Background(), tokenID, req.MaxUploads)
+	rows, err := repository.UpdateTokenQuota(c.Request().Context(), tokenID, req.MaxUploads)
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "Database error")
 	}

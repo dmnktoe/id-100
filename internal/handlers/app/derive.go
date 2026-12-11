@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"log"
 	"net/http"
 	"strconv"
@@ -29,14 +28,14 @@ func DerivenHandler(c *echo.Context) error {
 	offset := (page - 1) * limit
 
 	// Get list of all distinct cities from contributions for the filter dropdown
-	cities, err := repository.GetDistinctCities(context.Background())
+	cities, err := repository.GetDistinctCities(c.Request().Context())
 	if err != nil {
 		log.Printf("Cities Query Error: %v", err)
 		cities = []string{}
 	}
 
 	// Get total count
-	totalCount, err := repository.GetDerivenCount(context.Background(), cityFilter)
+	totalCount, err := repository.GetDerivenCount(c.Request().Context(), cityFilter)
 	if err != nil {
 		log.Printf("Count Error: %v", err)
 		totalCount = 100 // fallback
@@ -44,7 +43,7 @@ func DerivenHandler(c *echo.Context) error {
 	totalPages := (totalCount + limit - 1) / limit
 
 	// Get deriven list
-	deriven, err := repository.GetDerivenList(context.Background(), cityFilter, limit, offset)
+	deriven, err := repository.GetDerivenList(c.Request().Context(), cityFilter, limit, offset)
 	if err != nil {
 		log.Printf("Query Error: %v", err)
 		return c.String(http.StatusInternalServerError, "Datenbankfehler")
@@ -132,7 +131,7 @@ func DeriveHandler(c *echo.Context) error {
 	cityFilter := c.QueryParam("city")
 
 	// Get derive by number
-	d, err := repository.GetDeriveByNumber(context.Background(), num)
+	d, err := repository.GetDeriveByNumber(c.Request().Context(), num)
 	if err != nil {
 		return c.Redirect(http.StatusSeeOther, "/")
 	}
@@ -149,7 +148,7 @@ func DeriveHandler(c *echo.Context) error {
 	}
 
 	// Query contributions
-	contribs, err := repository.GetDeriveContributions(context.Background(), d.ID, cityFilter)
+	contribs, err := repository.GetDeriveContributions(c.Request().Context(), d.ID, cityFilter)
 	if err != nil {
 		return c.String(http.StatusInternalServerError, "Fehler beim Laden der Beiträge")
 	}

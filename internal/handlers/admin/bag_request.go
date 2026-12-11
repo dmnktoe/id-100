@@ -1,7 +1,6 @@
 package admin
 
 import (
-	"context"
 	"log"
 	"net/http"
 	"strconv"
@@ -20,7 +19,7 @@ func AdminBagRequestCompleteHandler(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid id"})
 	}
 
-	rowsAffected, err := repository.MarkBagRequestHandled(context.Background(), id)
+	rowsAffected, err := repository.MarkBagRequestHandled(c.Request().Context(), id)
 	if err != nil {
 		log.Printf("Failed to mark bag_request handled: %v", err)
 		sentryhelper.CaptureException(c, err)
