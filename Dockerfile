@@ -6,8 +6,8 @@ WORKDIR /app
 # Copy package files
 COPY package*.json ./
 
-# Install dependencies
-RUN npm install
+# Install exactly the locked dependencies
+RUN npm ci
 
 # Copy TypeScript source files
 COPY tsconfig.json ./

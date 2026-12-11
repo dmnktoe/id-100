@@ -43,13 +43,13 @@ curl -X POST "$MEILI_URL/indexes" \
   --data-binary "{\"uid\": \"$INDEX_NAME\", \"primaryKey\": \"id\"}" || true
 
 # Searchable attributes
-curl -X PATCH "$MEILI_URL/indexes/$INDEX_NAME/settings/searchable-attributes" \
+curl -X PUT "$MEILI_URL/indexes/$INDEX_NAME/settings/searchable-attributes" \
   -H "Content-Type: application/json" \
   -H "$AUTH_HEADER" \
   --data-binary '["name"]'
 
 # Ranking rules
-curl -X PATCH "$MEILI_URL/indexes/$INDEX_NAME/settings/ranking-rules" \
+curl -X PUT "$MEILI_URL/indexes/$INDEX_NAME/settings/ranking-rules" \
   -H "Content-Type: application/json" \
   -H "$AUTH_HEADER" \
   --data-binary '["words","typo","proximity","attribute","sort","exactness","population:desc"]'
