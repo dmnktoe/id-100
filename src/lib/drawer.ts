@@ -20,6 +20,8 @@ function createPartialFetcher(): (url: string) => Promise<string> {
     if (!pending) {
       pending = fetch(url).then((res) => {
         if (!res.ok) throw new Error(`drawer partial failed: ${res.status}`);
+        // An unknown id redirects to the overview, which is a whole page and not a fragment
+        if (res.redirected) throw new Error("drawer partial was redirected");
         return res.text();
       });
       pending.catch(() => cache.delete(url)); // allow retry after a failed request
@@ -27,6 +29,11 @@ function createPartialFetcher(): (url: string) => Promise<string> {
     }
     return pending;
   };
+}
+
+/** Clicks that ask for a new tab or window (modifier keys, middle button) stay with the browser. */
+function opensElsewhere(e: MouseEvent): boolean {
+  return e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
 }
 
 /** Resolve the drawer target for an id card from its href (or nested anchor). */
@@ -108,7 +115,10 @@ class DrawerController {
 
   private syncHistory(target: DrawerTarget | null, pushState: boolean): void {
     if (pushState && target) {
-      history.pushState({ drawer: true, target }, "", buildHistoryUrl(target));
+      // A second open over an open drawer (double click) reuses its entry, so one step back
+      // still closes the drawer
+      const method = this.panel.dataset.drawerPushed === "true" ? "replaceState" : "pushState";
+      history[method]({ drawer: true, target }, "", buildHistoryUrl(target));
       this.panel.dataset.drawerPushed = "true";
     } else {
       this.panel.dataset.drawerPushed = "false";
@@ -161,7 +171,7 @@ export function initDrawer(): void {
 
   // open id cards in the drawer
   document.addEventListener("click", (e) => {
-    if (!(e.target instanceof Element)) return;
+    if (!(e.target instanceof Element) || opensElsewhere(e)) return;
     const card = e.target.closest<HTMLElement>(".id-card");
     if (!card) return;
     const target = targetFromCard(card);
@@ -175,7 +185,7 @@ export function initDrawer(): void {
 
   // open simple drawer links (e.g. "werkzeug anfordern") without a history entry
   document.addEventListener("click", (e) => {
-    if (!(e.target instanceof Element)) return;
+    if (!(e.target instanceof Element) || opensElsewhere(e)) return;
     const link = e.target.closest<HTMLAnchorElement>(".drawer-link");
     if (!link) return;
     const href = link.getAttribute("href");

@@ -143,4 +143,61 @@ describe("initDrawer", () => {
     document.getElementById("drawer-backdrop")!.dispatchEvent(new MouseEvent("click"));
     expect(document.body.classList.contains("drawer-open")).toBe(false);
   });
+
+  it("leaves clicks that ask for a new tab to the browser", async () => {
+    setupDom(`<div class="id-grid"><a href="/id/42" class="id-card">card</a></div>`);
+    initDrawer();
+    const card = document.querySelector(".id-card") as HTMLElement;
+
+    for (const init of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) {
+      const click = new MouseEvent("click", { bubbles: true, cancelable: true, ...init });
+      card.dispatchEvent(click);
+      await flush();
+
+      expect(click.defaultPrevented).toBe(false);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(document.body.classList.contains("drawer-open")).toBe(false);
+  });
+
+  it("adds one history entry when a card is clicked twice", async () => {
+    setupDom(`<div class="id-grid"><a href="/id/42" class="id-card">card</a></div>`);
+    const pushState = vi.spyOn(history, "pushState").mockImplementation(() => {});
+    const replaceState = vi.spyOn(history, "replaceState").mockImplementation(() => {});
+    initDrawer();
+
+    const card = document.querySelector(".id-card") as HTMLElement;
+    card.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    card.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(pushState).toHaveBeenCalledTimes(1);
+    expect(replaceState).toHaveBeenCalledTimes(1);
+
+    // One step back closes the drawer
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(history.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("navigates instead of showing a whole page inside the drawer", async () => {
+    const panel = setupDom(`<div class="id-grid"><a href="/id/999" class="id-card">card</a></div>`);
+    // An unknown id answers with a redirect to the overview
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      redirected: true,
+      text: () => Promise.resolve("<html><body>Übersicht</body></html>"),
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    delete (window as any).location;
+    window.location = { href: "", origin: "http://localhost" } as any;
+    initDrawer();
+
+    const card = document.querySelector(".id-card") as HTMLElement;
+    card.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(document.body.classList.contains("drawer-open")).toBe(false);
+    expect(panel.innerHTML).toBe("");
+    expect(window.location.href).toBe("/id/999");
+  });
 });
