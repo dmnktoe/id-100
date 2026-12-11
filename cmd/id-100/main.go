@@ -63,7 +63,7 @@ func run() error {
 
 	e := echo.New()
 
-	e.Use(middleware.RequestLogger())
+	e.Use(appMiddleware.RequestLogger())
 	e.Use(middleware.Recover())
 
 	// Security headers
