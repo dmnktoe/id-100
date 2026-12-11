@@ -1,7 +1,12 @@
 package main
 
 import (
+	"context"
 	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/getsentry/sentry-go"
@@ -18,7 +23,23 @@ import (
 	"id-100/internal/version"
 )
 
+// Server timeouts. Echo's default caps the whole request, body included, at 30 seconds, which
+// cuts off full-resolution phone photos on a slow mobile connection.
+const (
+	readHeaderTimeout = 10 * time.Second
+	readTimeout       = 5 * time.Minute
+	idleTimeout       = 2 * time.Minute
+)
+
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+// run starts the server and returns once it has shut down, so the deferred cleanup
+// (Sentry flush, database pool) also runs on SIGTERM.
+func run() error {
 	// Load configuration (validates and caches config values)
 	cfg := config.Load()
 
@@ -69,7 +90,20 @@ func main() {
 	// Register routes
 	handlers.RegisterRoutes(e, cfg.BaseURL)
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	server := echo.StartConfig{
+		Address: ":" + cfg.Port,
+		BeforeServeFunc: func(s *http.Server) error {
+			s.ReadHeaderTimeout = readHeaderTimeout
+			s.ReadTimeout = readTimeout
+			s.IdleTimeout = idleTimeout
+			return nil
+		},
+	}
+
 	// Log app version
 	log.Printf("Starting server on port %s (version=%s)", cfg.Port, version.Version)
-	log.Fatal(e.Start(":" + cfg.Port))
+	return server.Start(ctx, e)
 }

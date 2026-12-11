@@ -15,14 +15,6 @@ type InitOptions struct {
 	TracesSampleRate float64
 }
 
-// Init initializes the Sentry SDK with the provided DSN.
-func Init(dsn string) error {
-	return InitWithOptions(InitOptions{
-		DSN:              dsn,
-		TracesSampleRate: 0.1, // Sample 10% of transactions
-	})
-}
-
 // InitWithOptions initializes the Sentry SDK with detailed options
 func InitWithOptions(opts InitOptions) error {
 	if opts.DSN == "" {
@@ -31,9 +23,11 @@ func InitWithOptions(opts InitOptions) error {
 	}
 
 	err := sentry.Init(sentry.ClientOptions{
-		Dsn:              opts.DSN,
-		Environment:      opts.Environment,
-		Release:          opts.Release,
+		Dsn:         opts.DSN,
+		Environment: opts.Environment,
+		Release:     opts.Release,
+		// Without EnableTracing the SDK drops every transaction, whatever the sample rate
+		EnableTracing:    opts.TracesSampleRate > 0,
 		TracesSampleRate: opts.TracesSampleRate,
 		BeforeSend: func(event *sentry.Event, hint *sentry.EventHint) *sentry.Event {
 			// Add tags to distinguish backend from frontend
