@@ -30,7 +30,7 @@ export function initFormHandlers(): void {
     btn.disabled = true;
     btn.innerText = "sende...";
 
-    addBreadcrumb("Bag request form submitted", "form", { email });
+    addBreadcrumb("Bag request form submitted", "form");
 
     fetch("/werkzeug-anfordern", {
       method: "POST",
@@ -50,7 +50,7 @@ export function initFormHandlers(): void {
         }
       })
       .catch((err) => {
-        captureException(err, { context: "bag-request-form", email });
+        captureException(err, { context: "bag-request-form" });
         resultDiv.style.display = "block";
         resultDiv.style.color = "#d32f2f";
         resultDiv.innerText = "Netzwerkfehler. Bitte versuche es erneut.";

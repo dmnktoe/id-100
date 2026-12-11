@@ -3,7 +3,21 @@
  * Handles token management, bag requests, and contribution management
  */
 
-import { getErrorMessage } from "./utils";
+import { getErrorMessage, readJson } from "./utils";
+
+interface AdminResult {
+  message: string;
+  status: string;
+  error: string;
+  max_uploads: number;
+}
+
+/**
+ * Show why an admin request failed. The token endpoints answer errors as JSON or plain text.
+ */
+function reportFailure(response: Response, data: Partial<AdminResult>): void {
+  alert("Fehler: " + (data.error || `Anfrage fehlgeschlagen (${response.status})`));
+}
 
 /**
  * Initialize admin dashboard functionality
@@ -85,7 +99,11 @@ export async function resetToken(id: number, name: string): Promise<void> {
 
   try {
     const response = await fetch(`/admin/tokens/${id}/reset`, { method: "POST" });
-    const data = await response.json();
+    const data = await readJson<AdminResult>(response);
+    if (!response.ok) {
+      reportFailure(response, data);
+      return;
+    }
     alert(data.message || "Token wurde zurückgesetzt");
     location.reload();
   } catch (err) {
@@ -101,7 +119,11 @@ export async function deactivateToken(id: number, name: string): Promise<void> {
 
   try {
     const response = await fetch(`/admin/tokens/${id}/deactivate`, { method: "POST" });
-    const data = await response.json();
+    const data = await readJson<AdminResult>(response);
+    if (!response.ok) {
+      reportFailure(response, data);
+      return;
+    }
     alert(data.status || "Token wurde deaktiviert");
     location.reload();
   } catch (err) {
@@ -128,8 +150,12 @@ export async function updateQuota(id: number): Promise<void> {
       body: JSON.stringify({ max_uploads: newQuota }),
     });
 
-    const data = await response.json();
-    alert(`✅ Kontingent auf ${data.max_uploads} aktualisiert`);
+    const data = await readJson<AdminResult>(response);
+    if (!response.ok) {
+      reportFailure(response, data);
+      return;
+    }
+    alert(`✅ Kontingent auf ${data.max_uploads ?? newQuota} aktualisiert`);
     location.reload();
   } catch (err) {
     alert("Fehler: " + getErrorMessage(err));
